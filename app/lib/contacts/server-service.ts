@@ -8,8 +8,6 @@ import {
   deleteCalendarEventForContact,
   deleteBirthdayEventsForContact,
   deleteMortgageRenewalEventsForContact,
-  queueContactBirthdays,
-  queueContactMortgageRenewals,
   mapServerContact,
   syncContactFollowUp,
   syncContactMortgageRenewals,
@@ -17,6 +15,7 @@ import {
 } from "../google-calendar/service";
 import { getSupabaseAdmin } from "../supabase/server";
 import { isAddressHistoryUnavailableError } from "../contact-addresses";
+import { reconcileContactMerge } from "./merge-reconciliation";
 
 type ExistingMergeInput = {
   targetId: string;
@@ -25,6 +24,9 @@ type ExistingMergeInput = {
   followUpSource: "target" | "source" | null;
   mergedByUserId: string | null;
   addresses?: ReadonlyArray<ContactAddressInput>;
+  targetVersion: string;
+  sourceVersion: string;
+  nextFollowUpDate: string | null;
 };
 
 function addressRpcPayload(addresses: ReadonlyArray<ContactAddressInput> | undefined) {
@@ -71,86 +73,23 @@ async function withAddressHistory(contact: ReturnType<typeof mapServerContact>) 
 }
 
 export async function mergeExistingContacts(input: ExistingMergeInput) {
-  const [target, source] = await Promise.all([
-    getServerContact(input.targetId),
-    getServerContact(input.sourceId),
-  ]);
-  const selected = input.followUpSource === "source" ? source : target;
-  const nextFollowUpDate = input.followUpSource
-    ? selected.next_follow_up_date
-    : null;
-  const canKeepSelectedEvent = Boolean(
-    nextFollowUpDate &&
-      selected.google_calendar_event_id &&
-      selected.google_calendar_event_broker === input.values.broker,
-  );
-  const retainedEventId = canKeepSelectedEvent
-    ? selected.google_calendar_event_id
-    : null;
-  const retainedEventBroker = canKeepSelectedEvent
-    ? selected.google_calendar_event_broker
-    : null;
-  const events = [target, source].filter(
-    (contact) =>
-      contact.google_calendar_event_id &&
-      contact.google_calendar_event_id !== retainedEventId,
-  );
-
+  const atomic = await getSupabaseAdmin().rpc("merge_contacts_reliably", {
+    p_target_id: input.targetId, p_source_id: input.sourceId,
+    p_values: input.values, p_addresses: addressRpcPayload(input.addresses),
+    p_target_version: input.targetVersion, p_source_version: input.sourceVersion,
+    p_follow_up_date: input.nextFollowUpDate ?? null,
+  });
+  if (atomic.error) throw atomic.error;
+  const merged = mapServerContact((Array.isArray(atomic.data) ? atomic.data[0] : atomic.data) as ServerContactRow);
+  // The durable RPC has committed. Google and subsequent reads must never turn that into a failed merge.
   try {
-    await deleteBirthdayEventsForContact(input.sourceId);
-    await deleteMortgageRenewalEventsForContact(input.sourceId);
-    for (const contact of events) {
-      await deleteCalendarEventForContact(mapServerContact(contact));
-    }
-
-    const addressRpc = await getSupabaseAdmin().rpc("merge_contacts_with_contact_dates", {
-      p_target_id: input.targetId,
-      p_source_id: input.sourceId,
-      p_addresses: addressRpcPayload(input.addresses),
-      p_first_name: input.values.firstName,
-      p_last_name: input.values.lastName,
-      p_phone: input.values.phone,
-      p_email: input.values.email,
-      p_birth_date: input.values.birthDate || null,
-      p_mortgage_renewal_date: input.values.mortgageRenewalDate || null,
-      p_civic_number: input.values.civicNumber,
-      p_address: input.values.address,
-      p_apartment: input.values.apartment,
-      p_city: input.values.city,
-      p_province: input.values.province,
-      p_postal_code: input.values.postalCode,
-      p_country: input.values.country,
-      p_broker: input.values.broker,
-      p_client_type: input.values.clientType,
-      p_client_provenance: input.values.clientProvenance,
-      p_priority: input.values.priority,
-      p_status: input.values.status,
-      p_next_follow_up_date: nextFollowUpDate,
-      p_google_event_id: retainedEventId,
-      p_google_event_broker: retainedEventBroker,
-      p_merged_by_user_id: input.mergedByUserId,
-    });
-    if (addressRpc.error) throw addressRpc.error;
-    const data = addressRpc.data;
-    const merged = mapServerContact((Array.isArray(data) ? data[0] : data) as ServerContactRow);
-    await syncContactMortgageRenewals({ contactIds: [merged.id], limit: 3 });
-    if (merged.nextFollowUpDate) {
-      const sync = await syncContactFollowUp(merged.id);
-      return withAddressHistory(sync.contact ?? merged);
-    }
-    return withAddressHistory(merged);
-  } catch (error) {
-    // Si Google a été nettoyé mais que Supabase refuse la fusion, les deux
-    // contacts restent la source de vérité et leurs événements sont recréés.
-    await Promise.allSettled([
-      syncContactFollowUp(input.targetId),
-      syncContactFollowUp(input.sourceId),
-      queueContactBirthdays(input.targetId),
-      queueContactBirthdays(input.sourceId),
-      queueContactMortgageRenewals(input.targetId),
-      queueContactMortgageRenewals(input.sourceId),
-    ]);
-    throw error;
+    const sync = await reconcileContactMerge(merged.id);
+    return await withAddressHistory(sync?.contact ?? { ...merged,
+      googleCalendarSyncStatus: sync?.status ?? merged.googleCalendarSyncStatus,
+      googleCalendarLastError: sync?.status === "error" ? sync.message : merged.googleCalendarLastError });
+  } catch {
+    return { ...merged, googleCalendarSyncStatus: "pending" as const,
+      googleCalendarLastError: "Fusion enregistrée · réconciliation Google à réessayer." };
   }
 }
 

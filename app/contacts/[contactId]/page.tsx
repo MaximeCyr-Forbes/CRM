@@ -12,7 +12,7 @@ import { DriveDocumentsSection } from "../../components/drive-documents-section"
 import { ContactAddressManager } from "../../components/contact-address-manager";
 import { ContactEmailModal } from "../../components/contact-email-modal";
 import { ContactPropertyHistory } from "../../components/contact-property-history";
-import { DuplicateResolutionModal } from "../../components/duplicate-resolution-modal";
+import { ExistingContactMergeModal, type ExistingMergeSelection } from "../../components/existing-contact-merge-modal";
 import { DataStatus } from "../../components/data-status";
 import { FollowUpSchedulerModal } from "../../components/follow-up-scheduler-modal";
 import { NoteEditorModal } from "../../components/note-editor-modal";
@@ -22,7 +22,6 @@ import { useCRMData } from "../../crm-data-context";
 import type { CalendarSyncResult } from "../../data/calendar-types";
 import type { ClientNote } from "../../data/client-note-types";
 import type { ContactUpdate } from "../../data/contact-types";
-import type { DraftMergeSelection } from "../../data/contact-types";
 import {
   BROKER_LABELS,
   CLIENT_PROVENANCE_LABELS,
@@ -347,48 +346,9 @@ export default function ContactProfilePage() {
     router.replace(returnTo);
   }
 
-  async function keepEditedDuplicate() {
-    if (!editDuplicate) return;
-    await updateContact(params.contactId, editDuplicate.values);
-    setEditDuplicate(null);
-    setConfirmation({ title: "Les deux contacts ont été conservés" });
-  }
-
-  async function mergeEditedDuplicate(selection: DraftMergeSelection) {
-    if (!editDuplicate || !contact) return;
-    const existing = contacts.find((item) => item.id === editDuplicate.existingId);
-    if (!existing) return;
-    const followUpSource = existing.nextFollowUpDate && selection.nextFollowUpDate === existing.nextFollowUpDate
-      ? "target"
-      : contact.nextFollowUpDate && selection.nextFollowUpDate === contact.nextFollowUpDate
-        ? "source"
-        : null;
-    const merged = await mergeContacts(
-      existing.id,
-      contact.id,
-      {
-        firstName: selection.firstName,
-        lastName: selection.lastName,
-        phone: selection.phone,
-        email: selection.email,
-        birthDate: selection.birthDate,
-        mortgageRenewalDate: selection.mortgageRenewalDate,
-        civicNumber: selection.civicNumber,
-        address: selection.address,
-        apartment: selection.apartment,
-        city: selection.city,
-        province: selection.province,
-        postalCode: selection.postalCode,
-        country: selection.country,
-        broker: selection.broker,
-        clientType: existing.clientType ?? contact.clientType,
-        clientProvenance: selection.clientProvenance,
-        priority: existing.priority ?? contact.priority,
-        status: existing.status === "active" || contact.status === "active" ? "active" : "inactive",
-      },
-      followUpSource,
-      selection.addresses,
-    );
+  async function mergeEditedDuplicate(selection: ExistingMergeSelection) {
+    const merged = await mergeContacts(selection.targetId, selection.sourceId, selection.values,
+      null, selection.addresses, selection.nextFollowUpDate, selection.versions);
     setEditDuplicate(null);
     router.replace(`/contacts/${merged.id}?returnTo=${encodeURIComponent(returnTo)}`);
   }
@@ -397,6 +357,12 @@ export default function ContactProfilePage() {
     <main className="client-page contacts-premium">
       <div className="profile-shell">
         <DataStatus />
+        {findDuplicateMatches(contact, contacts.filter((item) => item.id !== contact.id)).filter((match) => match.confidence === "strong").map((match) => (
+          <div className="calendar-sync-state" key={match.contact.id}>
+            <span>Doublon possible : {getContactName(match.contact)} · coordonnées identiques</span>
+            <button type="button" onClick={() => setEditDuplicate({ existingId: match.contact.id, reasons: match.reasons, values: { ...contact } })}>COMPARER LES FICHES</button>
+          </div>
+        ))}
         <button className="contact-profile-back" onClick={() => router.push(returnTo)} type="button">← RETOUR AUX CONTACTS</button>
         <header className="profile-hero">
           <div className="profile-title">
@@ -556,7 +522,7 @@ export default function ContactProfilePage() {
                   ? "Synchronisé ✓"
                   : contact.googleCalendarLastError ?? "Synchronisation en attente"}
               </strong>
-              {contact.googleCalendarSyncStatus === "error" && (
+              {contact.googleCalendarSyncStatus !== "synced" && (
                 <button onClick={() => void retryGoogleCalendarSync()} type="button">
                   Réessayer
                 </button>
@@ -605,33 +571,12 @@ export default function ContactProfilePage() {
         const existing = contacts.find((item) => item.id === editDuplicate.existingId);
         if (!existing) return null;
         return (
-          <DuplicateResolutionModal
+          <ExistingContactMergeModal
             existing={existing}
-            existingNotesCount={notes.filter((note) => note.contactId === existing.id).length}
-            incoming={{
-              firstName: editDuplicate.values.firstName,
-              lastName: editDuplicate.values.lastName,
-              phone: editDuplicate.values.phone,
-              email: editDuplicate.values.email,
-              birthDate: editDuplicate.values.birthDate,
-              mortgageRenewalDate: editDuplicate.values.mortgageRenewalDate,
-              civicNumber: editDuplicate.values.civicNumber,
-              address: editDuplicate.values.address,
-              apartment: editDuplicate.values.apartment,
-              city: editDuplicate.values.city,
-              province: editDuplicate.values.province,
-              postalCode: editDuplicate.values.postalCode,
-              country: editDuplicate.values.country,
-              broker: editDuplicate.values.broker,
-              clientProvenance: editDuplicate.values.clientProvenance,
-              nextFollowUpDate: contact.nextFollowUpDate,
-            }}
-            incomingNotesCount={notes.filter((note) => note.contactId === contact.id).length}
+            incoming={{ ...contact, ...editDuplicate.values }}
             isSaving={isSaving}
             onCancel={() => setEditDuplicate(null)}
-            onKeepBoth={keepEditedDuplicate}
             onMerge={mergeEditedDuplicate}
-            reasons={editDuplicate.reasons}
           />
         );
       })()}

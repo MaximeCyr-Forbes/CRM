@@ -12,6 +12,7 @@ import {
   mergeExistingContacts,
 } from "../../../lib/contacts/server-service";
 import { requireApiAccess } from "../../../lib/crm-access";
+import { ADDRESS_FIELDS } from "../../../lib/contact-addresses";
 
 export const dynamic = "force-dynamic";
 
@@ -73,12 +74,21 @@ async function POSTHandler(request: Request) {
           ? body.followUpSource
           : null;
       if (!sourceId) return Response.json({ error: "Doublon invalide." }, { status: 400 });
+      if (sourceId === targetId || typeof body?.targetVersion !== "string" || typeof body?.sourceVersion !== "string" ||
+          !Array.isArray(body.addresses) || body.addresses.some((address) => !address || typeof address !== "object" ||
+            ADDRESS_FIELDS.some((field) => typeof address[field] !== "string") || typeof address.isPrimary !== "boolean") ||
+          (body.nextFollowUpDate !== null && (typeof body.nextFollowUpDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.nextFollowUpDate)))) {
+        return Response.json({ error: "Rechargez les deux fiches avant de confirmer la fusion." }, { status: 400 });
+      }
       const contact = await mergeExistingContacts({
         targetId,
         sourceId,
         values,
         followUpSource,
         mergedByUserId: null,
+        targetVersion: body.targetVersion,
+        sourceVersion: body.sourceVersion,
+        nextFollowUpDate: body.nextFollowUpDate as string | null,
         addresses: Array.isArray(body?.addresses) ? body.addresses as ContactAddressInput[] : undefined,
       });
       return Response.json({ contact });
@@ -108,10 +118,19 @@ async function POSTHandler(request: Request) {
 
     return Response.json({ error: "Mode de fusion invalide." }, { status: 400 });
   } catch (error) {
-    console.error("Fusion contact/adresses impossible:", error instanceof Error ? error.message : "erreur inconnue");
+    const code = error && typeof error === "object" && "message" in error ? String(error.message) : "";
+    const explanations: Record<string, string> = {
+      MERGE_STALE: "Une fiche a changé. Rechargez les contacts et vérifiez de nouveau la fusion.",
+      MERGE_FORBIDDEN: "Vous n’avez pas accès aux deux contacts.",
+      MERGE_GOOGLE_PENDING: "Une fusion précédente attend sa réconciliation Google. Réessayez sa synchronisation avant une nouvelle fusion.",
+      MERGE_FINALIZED_TRANSACTION: "Ce contact est lié à une transaction finalisée. Ses participants sont protégés : aucune fusion effectuée.",
+      MERGE_HISTORY_CONFLICT: "Les deux fiches ont un historique pour la même occurrence. Un rapprochement est nécessaire ; aucune donnée n’a été modifiée.",
+      MERGE_SOURCE_MISSING: "Le doublon n’existe plus. Rechargez les contacts.",
+    };
+    console.error("Fusion contact refusée:", Object.hasOwn(explanations, code) ? code : "MERGE_DATABASE_ERROR");
     return Response.json(
-      { error: "La fusion n’a pas pu être terminée sans risque de perte." },
-      { status: 502 },
+      { error: explanations[code] ?? "La fusion n’a pas pu être terminée sans risque de perte. Rechargez les fiches avant de réessayer." },
+      { status: code === "MERGE_FORBIDDEN" ? 403 : 409 },
     );
   }
 }

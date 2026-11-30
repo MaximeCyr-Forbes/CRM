@@ -139,6 +139,8 @@ type CRMDataContextValue = {
     values: ContactUpdate,
     followUpSource: "target" | "source" | null,
     addresses?: ReadonlyArray<ContactAddressInput>,
+    nextFollowUpDate?: string | null,
+    versions?: Record<string, string>,
   ) => Promise<Contact>;
   addNote: (contactId: string, content: string) => Promise<ClientNote>;
   updateNote: (noteId: string, content: string) => Promise<void>;
@@ -680,24 +682,31 @@ export function CRMDataProvider({ children }: { children: ReactNode }) {
   );
 
   const mergeContacts = useCallback(
-    (targetId: string, sourceId: string, values: ContactUpdate, followUpSource: "target" | "source" | null, addresses?: ReadonlyArray<ContactAddressInput>) =>
+    (targetId: string, sourceId: string, values: ContactUpdate, followUpSource: "target" | "source" | null, addresses?: ReadonlyArray<ContactAddressInput>, nextFollowUpDate?: string | null, versions?: Record<string, string>) =>
       runWrite("Impossible de fusionner les contacts.", async () => {
+        const target = contacts.find((item) => item.id === targetId);
+        const source = contacts.find((item) => item.id === sourceId);
+        if (!target || !source) throw new Error("Rechargez les fiches avant de fusionner.");
         const response = await fetch("/api/contacts/merge", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode: "existing", targetId, sourceId, values, followUpSource, addresses }),
+          body: JSON.stringify({ mode: "existing", targetId, sourceId, values, followUpSource, addresses,
+            targetVersion: versions?.[targetId] ?? target.updatedAt, sourceVersion: versions?.[sourceId] ?? source.updatedAt,
+            nextFollowUpDate: nextFollowUpDate === undefined ? (followUpSource === "target" ? target.nextFollowUpDate : followUpSource === "source" ? source.nextFollowUpDate : null) : nextFollowUpDate }),
         });
-        if (!response.ok) throw new Error("Fusion refusée.");
+        if (!response.ok) {
+          const failure = await response.json().catch(() => null);
+          throw new Error(failure?.error ?? "Fusion refusée.");
+        }
         const payload = (await response.json()) as { contact: Contact };
         setContacts((current) => [
           payload.contact,
           ...current.filter((contact) => contact.id !== targetId && contact.id !== sourceId),
         ]);
         setNotes((current) => current.map((note) => note.contactId === sourceId ? { ...note, contactId: targetId } : note));
-        await requestBirthdaySync([targetId]);
         return payload.contact;
       }),
-    [requestBirthdaySync, runWrite],
+    [contacts, runWrite],
   );
 
   const addNote = useCallback(

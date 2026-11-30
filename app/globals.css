@@ -8553,6 +8553,13 @@ textarea:focus-visible,
   font-size: 0.8rem;
 }
 
+.existing-contact-merge .merge-field-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.existing-contact-merge label { display: grid; gap: .4rem; min-width: 0; }
+.existing-contact-merge input:not([type="radio"]), .existing-contact-merge select { width: 100%; min-width: 0; padding: .65rem; border: 1px solid var(--crm-border); border-radius: .5rem; background: var(--crm-surface); color: inherit; }
+.existing-contact-merge .duplicate-card label { display: flex; align-items: center; gap: .5rem; }
+.existing-contact-merge .merge-addresses > div { padding: .65rem 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .existing-contact-merge .merge-field-row { grid-template-columns: 1fr; } }
+
 .merge-field-row button,
 .merge-required-choice button {
   padding: 0.8rem;

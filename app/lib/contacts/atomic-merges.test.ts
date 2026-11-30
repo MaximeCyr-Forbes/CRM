@@ -132,7 +132,7 @@ describe("fusions atomiques des Contacts", () => {
       service.indexOf("export async function deleteContactAndCalendar"),
     );
 
-    expect(existing).toContain("p_client_provenance: input.values.clientProvenance");
+    expect(existing).toContain("p_values: input.values");
     expect(existing).not.toContain("provenanceResult");
     expect(draft).not.toContain("provenanceResult");
     expect(draft).not.toContain('.from("contact_merges")');

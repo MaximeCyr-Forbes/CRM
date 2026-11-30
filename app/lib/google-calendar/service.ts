@@ -1515,7 +1515,8 @@ export async function syncContactFollowUp(contactId: string): Promise<CalendarSy
 export async function syncContactsFollowUps(contactIds: ReadonlyArray<string>) {
   const results: CalendarSyncResult[] = [];
   for (const contactId of [...new Set(contactIds)]) {
-    results.push(await syncContactFollowUp(contactId));
+    const { reconcileContactMerge } = await import("../contacts/merge-reconciliation");
+    results.push(await reconcileContactMerge(contactId) ?? await syncContactFollowUp(contactId));
   }
   return results;
 }
