@@ -14,7 +14,8 @@ const provinceCodes = new Set("AB BC MB NB NL NS NT NU ON PE QC SK YT".split(" "
 const upper = (value: string) => value.trim().normalize("NFC").replace(/\s+/g, " ").toLocaleUpperCase("fr-CA");
 const key = (value: string) => upper(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 export function formatCanadianPostalCode(value: string) {
-  const compact = value.replace(/\s/g, "").toUpperCase();
+  // Trim display punctuation only at the edges; never repair characters inside a code.
+  const compact = value.replace(/^[\s,.;"'“”‘’«»]+|[\s,.;"'“”‘’«»]+$/g, "").replace(/\s/g, "").toUpperCase();
   return /^[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTVWXYZ]\d[ABCEGHJ-NPRSTVWXYZ]\d$/.test(compact)
     ? `${compact.slice(0, 3)} ${compact.slice(3)}` : null;
 }

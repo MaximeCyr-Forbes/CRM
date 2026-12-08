@@ -9,6 +9,21 @@ const contact = (changes: Partial<Contact> = {}): Contact => ({
   city: "Terrebonne", province: "Québec", postalCode: "j6y0p1", country: "Canada", addresses: [], ...changes,
 } as Contact);
 describe("postal address validation", () => {
+  it.each(["J7N 2R8", "J7N2R8", "j7n 2r8", "J7N 2R8,", "J7N 2R8.", "J7N 2R8 ;", '\" J7N 2R8, \"', "  J7N\u00a0 2R8  ", "« J7N 2R8, »"])("normalizes harmless postal display punctuation: %s", value => {
+    expect(formatCanadianPostalCode(value)).toBe("J7N 2R8");
+  });
+  it.each(["J7N 2R", "J7N 2R88", "J7O 2R8", "J7N 2D8", "123456", "CODE INCONNU", "J7N,2R8", "J7.N 2R8", "J7N;2R8", "J7N-2R8", "XJ7N2R8", "J7N2R8X", "J7N/2R8"])("does not repair invalid postal codes: %s", value => {
+    expect(formatCanadianPostalCode(value)).toBeNull();
+  });
+  it.each(["Canada", ""])("prints a synthetic trailing-comma address without changing its source (country %s)", async country => {
+    const source = contact({ civicNumber: "123", address: "Rue de l’Érable,", apartment: "4", city: "Ville Exemple", postalCode: "J7N 2R8,", country });
+    const before = structuredClone(source);
+    const label = formatPostalLabel(source);
+    expect(label).toMatchObject({ status: "complete", issues: [], lines: ["ÉMILIE FRANÇOIS", "4-123 RUE DE L’ÉRABLE,", "VILLE EXEMPLE QC  J7N 2R8"] });
+    expect((await prepareLabelLayouts([label]))[0].error).toBe("");
+    expect((await PDFDocument.load(await generateLabelsPDF([label], 1, 1))).getPageCount()).toBe(1);
+    expect(source).toEqual(before);
+  });
   it("preserves accents and apartments and formats Canadian postal lines", () => {
     expect(formatPostalLabel(contact())).toMatchObject({ status: "complete", lines: ["ÉMILIE FRANÇOIS", "519-811 AV PIERRE-DANSEREAU", "TERREBONNE QC  J6Y 0P1"] });
     expect(formatCanadianPostalCode("j7k 1x8")).toBe("J7K 1X8");
