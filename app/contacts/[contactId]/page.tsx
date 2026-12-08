@@ -1,6 +1,7 @@
 "use client";
 
 import "../contacts.css";
+import { ContactLabelModal, PrinterIcon } from "../../components/contact-label-modal";
 
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -91,6 +92,7 @@ export default function ContactProfilePage() {
   const [isManagingAddresses, setIsManagingAddresses] = useState(false);
   const [isDeleteConfirmationOpen, setIsDeleteConfirmationOpen] = useState(false);
   const [isEmailOpen, setIsEmailOpen] = useState(false);
+  const [isPrintOpen, setIsPrintOpen] = useState(false);
   const [noteToDelete, setNoteToDelete] = useState<ClientNote | null>(null);
   const [editDuplicate, setEditDuplicate] = useState<EditDuplicate>(null);
   const [birthdaySync, setBirthdaySync] = useState({ synced: 0, pending: 0, error: 0 });
@@ -403,6 +405,7 @@ export default function ContactProfilePage() {
           </div>
 
           <div className="profile-actions" aria-label="Actions du contact">
+            <button className="profile-action profile-action-secondary" onClick={() => setIsPrintOpen(true)} type="button"><PrinterIcon /> Imprimer l’adresse</button>
             <button
               className="profile-action profile-action-primary"
               onClick={requestFollowUp}
@@ -621,6 +624,7 @@ export default function ContactProfilePage() {
         onSave={saveNote}
       />
 
+      {isPrintOpen && <ContactLabelModal contacts={[contact]} onClose={() => setIsPrintOpen(false)} />}
       <ContactEmailModal
         contactId={contact.id}
         contactName={contactName}

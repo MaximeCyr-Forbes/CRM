@@ -1,6 +1,8 @@
 "use client";
 
 import "./contacts.css";
+import { ContactLabelModal, PrinterIcon } from "../components/contact-label-modal";
+import { usePrintSelection } from "../lib/contacts/print-selection";
 import { compareContacts, parseContactSort } from "../lib/contacts/sort";
 
 import { useRouter, useSearchParams } from "next/navigation";
@@ -199,6 +201,9 @@ export default function ContactsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { selectedBroker, workingBroker, workspaceUser } = useBroker();
+  const { printIds, setPrintIds } = usePrintSelection(workspaceUser ?? "anonymous");
+  const [isPrintOpen, setIsPrintOpen] = useState(() => searchParams.get("labels") === "1");
+  const [printSelectionError, setPrintSelectionError] = useState("");
   const {
     contacts,
     addManualContact,
@@ -258,6 +263,16 @@ export default function ContactsPage() {
       .sort(compareContacts(sort)),
     [activeFilter, contacts, normalizedTerms.join("|"), queryFollowUp, today, sort],
   );
+  function selectForPrinting(ids: string[]) {
+    const next = [...new Set([...printIds, ...ids])];
+    if (next.length > 1500) { setPrintSelectionError("Maximum 1 500 contacts. Réduisez les résultats avec les filtres."); return; }
+    if (next.length >= 200 && !window.confirm(`Ajouter ${ids.length} contacts ? La sélection contiendra ${next.length} contacts.`)) return;
+    setPrintSelectionError(""); setPrintIds(next);
+  }
+  const printIdSet = new Set(printIds);
+  const printContactMap = new Map(contacts.map(contact => [contact.id, contact]));
+  const printContacts = printIds.flatMap(id => { const contact = printContactMap.get(id); return contact ? [contact] : []; });
+  const printReturnTo = contactsListHref(currentQuery, { labels: "1" });
   const unassignedCount = contacts.filter((contact) => contact.broker === "unassigned").length;
   const pagination = paginateContacts(visibleContacts, parseContactsPage(searchParams.get("page")));
   const { contacts: pagedContacts, currentPage, pageStart, totalPages } = pagination;
@@ -692,6 +707,7 @@ export default function ContactsPage() {
         <header className="contacts-header">
           <div><p className="section-kicker">{isLoading ? "…" : contacts.length} contacts</p><h1>Contacts</h1></div>
           <div className="contacts-main-actions">
+            <button className="contact-action" disabled={isLoading} onClick={() => setIsPrintOpen(true)} type="button"><PrinterIcon /> Imprimer des étiquettes</button>
             <button className="contact-action contact-action-primary" disabled={isSaving} onClick={openManualModal} type="button">Ajouter un contact</button>
             <button className="contact-action" disabled={isSaving} onClick={() => setImportKind("csv")} type="button">Importer CSV</button>
             <button className="contact-action" disabled={isSaving} onClick={() => setImportKind("vcard")} type="button">Importer vCard</button>
@@ -708,10 +724,18 @@ export default function ContactsPage() {
             <label className="contacts-select-all"><input aria-label="Sélectionner tous les contacts visibles" checked={areAllVisibleSelected} disabled={isBulkDeleting || pagedContacts.length === 0} onChange={() => setSelectedContactIds((current) => toggleVisibleContactSelection(current, pagedContactIds))} ref={selectAllCheckboxRef} type="checkbox" /><span>Tout sélectionner</span></label>
             {selectedContactIds.size > 0 && <div className="contacts-selection-summary"><strong>{selectedContactIds.size} CONTACT{selectedContactIds.size > 1 ? "S" : ""} SÉLECTIONNÉ{selectedContactIds.size > 1 ? "S" : ""}</strong><div><button disabled={isBulkDeleting} onClick={clearContactSelection} type="button">Annuler la sélection</button><button className="destructive-button" disabled={isBulkDeleting} onClick={() => setIsBulkDeleteModalOpen(true)} type="button">{isBulkDeleting ? "Suppression…" : "Supprimer"}</button></div></div>}
           </div>}
+          <div className="postal-selection" aria-label="Sélection pour impression">
+            <strong>{printContacts.length} contacts sélectionnés pour impression</strong>
+            <button type="button" disabled={isLoading} onClick={() => selectForPrinting(pagedContacts.map(contact => contact.id))}>Tout sélectionner sur cette page ({pagedContacts.length})</button>
+            <button type="button" disabled={isLoading} onClick={() => selectForPrinting(visibleContacts.map(contact => contact.id))}>Sélectionner tous les résultats filtrés ({visibleContacts.length})</button>
+            <button type="button" onClick={() => setPrintIds([])}>Effacer la sélection</button>
+            <button type="button" disabled={!printContacts.length || isLoading} onClick={() => setIsPrintOpen(true)}>Imprimer la sélection</button>
+            {printSelectionError && <p role="alert">{printSelectionError}</p>}
+          </div>
           <div className="contacts-list" ref={contactsListRef}>
             <div className="contacts-list-head" aria-hidden="true"><span>Contact</span><span>Coordonnées</span><span>Courtier</span><span>Suivi</span><span>Actions</span></div>
             {pagedContacts.map((contact) => <article className={`contact-row${selectedContactIds.has(contact.id) ? " contact-row-selected" : ""}${highlightedContactId === contact.id ? " contact-row-return-highlight" : ""}`} id={`contact-${contact.id}`} key={contact.id}>
-              <div className="contact-main-cell">{activeFilter === "unassigned" && <label className="contact-select-control" onClick={(event) => event.stopPropagation()}><input aria-label={`Sélectionner ${getContactName(contact)}`} checked={selectedContactIds.has(contact.id)} disabled={isBulkDeleting} onChange={() => toggleContactSelection(contact.id)} type="checkbox" /><span className="sr-only">Sélectionner {getContactName(contact)}</span></label>}<span className="contact-initials" aria-hidden="true">{[contact.firstName, contact.lastName].filter(Boolean).map((part) => part[0]).slice(0, 2).join("") || "?"}</span><div><h2><button aria-label={`Ouvrir la fiche de ${getContactName(contact)}`} className="contact-name-button" onClick={() => openContact(contact.id)} type="button">{getContactName(contact)}</button></h2><small>{contact.clientType && <span>{CLIENT_TYPE_LABELS[contact.clientType]} · </span>}{contact.priority ? `Priorité · ${PRIORITY_LABELS[contact.priority]}` : "Priorité non définie"}</small></div></div>
+              <div className="contact-main-cell"><label className="postal-checkbox"><input type="checkbox" aria-label={`Imprimer : ${getContactName(contact)}`} checked={printIdSet.has(contact.id)} onChange={() => printIdSet.has(contact.id) ? setPrintIds(current => current.filter(id => id !== contact.id)) : selectForPrinting([contact.id])} /><PrinterIcon /></label>{activeFilter === "unassigned" && <label className="contact-select-control" onClick={(event) => event.stopPropagation()}><input aria-label={`Sélectionner ${getContactName(contact)}`} checked={selectedContactIds.has(contact.id)} disabled={isBulkDeleting} onChange={() => toggleContactSelection(contact.id)} type="checkbox" /><span className="sr-only">Sélectionner {getContactName(contact)}</span></label>}<span className="contact-initials" aria-hidden="true">{[contact.firstName, contact.lastName].filter(Boolean).map((part) => part[0]).slice(0, 2).join("") || "?"}</span><div><h2><button aria-label={`Ouvrir la fiche de ${getContactName(contact)}`} className="contact-name-button" onClick={() => openContact(contact.id)} type="button">{getContactName(contact)}</button></h2><small>{contact.clientType && <span>{CLIENT_TYPE_LABELS[contact.clientType]} · </span>}{contact.priority ? `Priorité · ${PRIORITY_LABELS[contact.priority]}` : "Priorité non définie"}</small></div></div>
               <div className="contact-coordinates">{contact.phone ? <a href={`tel:${contact.phone}`}>{contact.phone}</a> : <span>Téléphone non renseigné</span>}{contact.email ? <button aria-label={`Envoyer un courriel à ${getContactName(contact)}`} className="contact-email-link" onClick={() => setEmailContactId(contact.id)} type="button">{contact.email}</button> : <span>Email non renseigné</span>}</div>
               <span className={`contact-broker-badge broker-${contact.broker}`}>{BROKER_LABELS[contact.broker]}</span><span className="contact-follow-up-cell">{contact.nextFollowUpDate ? formatFollowUpDate(contact.nextFollowUpDate) : "Aucune relance"}</span>
               <div className="contact-row-actions"><button onClick={() => openContact(contact.id)} type="button">Ouvrir</button><button onClick={() => setAssignmentTargetId(contact.id)} type="button">Changer le courtier</button></div>
@@ -734,6 +758,7 @@ export default function ContactsPage() {
 
       {isBulkDeleteModalOpen && selectedContacts.length > 0 && <ContactBulkDeleteModal contacts={selectedContacts} isDeleting={isBulkDeleting} onClose={() => { if (!isBulkDeleting) setIsBulkDeleteModalOpen(false); }} onConfirm={() => void confirmBulkDelete()} progress={bulkDeleteProgress} />}
 
+      {isPrintOpen && <ContactLabelModal contacts={printContacts} filterIds={visibleContacts.map(contact => contact.id)} returnTo={printReturnTo} onExclude={id => setPrintIds(current => current.filter(item => item !== id))} onClose={() => { setIsPrintOpen(false); if (searchParams.get("labels")) router.replace(contactsListHref(currentQuery, { labels: null }), { scroll: false }); }} />}
       {manualStep !== "closed" && <div className="contact-modal-backdrop"><section aria-labelledby="manual-contact-title" aria-modal="true" className="contact-modal contact-modal-medium" onKeyDown={(event) => { if (event.key === "Escape" && !isSaving) { event.stopPropagation(); closeManualModal(); } }} role="dialog">
         <header className="contact-modal-header"><div>{manualStep !== "details" && <p className="section-kicker">Attribution obligatoire</p>}<h2 id="manual-contact-title">{manualStep === "details" ? "Ajouter un contact" : "À QUI ATTRIBUER CE CONTACT ?"}</h2></div><button autoFocus={manualStep === "details"} aria-label="Fermer" onClick={closeManualModal} type="button">×</button></header>
         {manualStep === "details" ? <form className="manual-contact-form" onSubmit={submitManualDetails}>

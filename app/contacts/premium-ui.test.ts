@@ -115,8 +115,10 @@ describe("Contacts premium retains existing workflows", () => {
     const email = nodes(render(), (_, t) => t === ContactEmailModal)[0]; expect(email.selectedBroker).toBe("Maxime"); expect(email.contactId).toBe("A");
     expect(nodes(tree, p => p.href?.startsWith("tel:"))[0].href).toBe("tel:5145550100"); expect(nodes(tree, p => p.href?.startsWith("mailto:"))).toHaveLength(0);
   });
-  it("exposes bulk selection only for unassigned contacts and retains confirmation", () => {
-    state.contacts = [contact("A"), contact("U", { broker: "unassigned" })]; expect(nodes(render(), p => p.type === "checkbox")).toHaveLength(0);
+  it("limits destructive selection to unassigned contacts while allowing independent printing", () => {
+    state.contacts = [contact("A"), contact("U", { broker: "unassigned" })];
+    expect(nodes(render(), p => p.type === "checkbox" && String(p["aria-label"]).startsWith("Sélectionner"))).toHaveLength(0);
+    expect(nodes(render(), p => p.type === "checkbox" && String(p["aria-label"]).startsWith("Imprimer :"))).toHaveLength(2);
     state.query = "broker=unassigned"; nodes(render(), p => p["aria-label"] === "Sélectionner Camille Exemple U")[0].onChange(); button(render(), "Supprimer").onClick();
     expect(nodes(render(), (_, t) => t === ContactBulkDeleteModal)[0].contacts.map((c: Contact) => c.id)).toEqual(["U"]); expect(state.remove).not.toHaveBeenCalled();
   });
