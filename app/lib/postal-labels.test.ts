@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PDFDocument, StandardFonts } from "@cantoo/pdf-lib";
+import { PDFDocument, PDFDict, PDFName, StandardFonts } from "pdf-lib";
 import type { Contact } from "../data/contact-types";
 import { distributeLabels, formatCanadianPostalCode, formatPostalLabel, labelPosition } from "./postal-labels";
 import { alignmentLabels, fitLabel, generateLabelsPDF, prepareLabelLayouts } from "./postal-labels-pdf";
@@ -61,7 +61,19 @@ describe("physical label pagination", () => {
     const bytes = await generateLabelsPDF(Array(31).fill(label), 1, 1);
     const doc = await PDFDocument.load(bytes);
     expect(doc.getPageCount()).toBe(2); expect(doc.getPage(0).getSize()).toEqual({ width: 612, height: 792 });
+    expect(doc.catalog.getOrCreateViewerPreferences().dict.get(PDFName.of("PrintScaling"))?.toString()).toBe("/None");
+    expect(doc.context.enumerateIndirectObjects().some(([, object]) => object instanceof PDFDict && object.has(PDFName.of("FontFile2")))).toBe(true);
     await expect(generateLabelsPDF([formatPostalLabel(contact({ city: "" }))], 1, 1)).rejects.toThrow();
+  });
+  it.each([1, 7, 30])("keeps the first sheet's unused positions and resumes at one (start %i)", start => {
+    const pages = distributeLabels(Array.from({ length: 31 }, (_, i) => i), 1, start);
+    expect(pages[0].slice(0, start - 1).every(value => value === null)).toBe(true);
+    expect(pages[0][start - 1]).toBe(0); expect(pages[1][0]).toBe(31 - start);
+  });
+  it("supports French accents and ligatures in the embedded font", async () => {
+    const labels = [{ ...alignmentLabels()[0], lines: ["ÉMILIE CŒUR ET NOËL DÉMO", "519-811 RUE FICTIVE", "VILLE EXEMPLE QC  J6Y 0P1"] }];
+    expect((await prepareLabelLayouts(labels))[0].error).toBe("");
+    expect(await generateLabelsPDF(labels, 1, 1)).toBeInstanceOf(Uint8Array);
   });
   it("fits full text within the padded label and blocks overflow or unsupported glyphs", async () => {
     const doc = await PDFDocument.create(); const font = await doc.embedFont(StandardFonts.Helvetica);

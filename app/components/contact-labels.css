@@ -1,3 +1,5 @@
+@font-face{font-family:"Postal Liberation";src:url("/fonts/LiberationSans-Regular.ttf") format("truetype");font-style:normal;font-weight:400;font-display:swap}
+.postal-sheet text{font-family:"Postal Liberation",Arial,sans-serif}
 .postal-dialog { width: min(1080px, calc(100vw - 32px)); max-height: 92vh; overflow: auto; border: 1px solid #dad5cc; border-radius: 18px; padding: 24px; color: #242521; background: #faf9f6; }
 .postal-dialog::backdrop { background: #18201bc4; }
 .postal-dialog button, .postal-dialog select, .postal-dialog input, .postal-footer a { border: 1px solid #cfcac0; border-radius: 6px; padding: 8px 12px; background: white; color: inherit; }

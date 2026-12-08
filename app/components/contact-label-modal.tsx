@@ -105,7 +105,7 @@ export function ContactLabelModal({ contacts, filterIds = [], onClose, onExclude
   }
   function exclude(id: string) { setExcluded(current => new Set([...current, id])); onExclude?.(id); }
   return <dialog className="postal-dialog" ref={dialog} onCancel={event => { event.preventDefault(); if (!busy) onClose(); }} aria-labelledby="postal-title">
-    <header className="postal-header"><div><p className="section-kicker">BASICS 31341-00 · Lettre · 30 étiquettes</p><h2 id="postal-title">Imprimer des étiquettes</h2></div><button type="button" disabled={busy} onClick={onClose} aria-label="Fermer">×</button></header>
+    <header className="postal-header"><div><p className="section-kicker">BASICS 31341-00 · Lettre · 30 étiquettes</p><h2 id="postal-title">Impression postale</h2></div><button type="button" disabled={busy} onClick={onClose} aria-label="Fermer">×</button></header>
     <p aria-live="polite">Contacts sélectionnés : <strong>{selected.length}</strong> · Couples regroupés : <strong>{plan?.groupedCount ?? "…"}</strong> · Étiquettes à imprimer : <strong>{ready ? valid.length * copies : "…"}</strong> · Feuilles nécessaires : <strong>{pages.length}</strong></p>
     <p>Adresses à corriger : {ready ? invalid : "…"} · Couples à confirmer : {plan?.pending ?? "…"}</p>
     {planError && <p className="postal-error" role="alert">{planError}</p>}
