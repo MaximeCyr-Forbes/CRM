@@ -1,0 +1,20 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, expect, it, vi } from 'vitest';
+const effects = vi.hoisted(() => [] as (() => void)[]);
+vi.mock('react', async original => ({ ...await original<typeof import('react')>(), useRef: () => ({ current: null }), useEffect: (effect: () => void) => { effects.push(effect); } }));
+import GlobalError from './global-error';
+afterEach(() => { effects.length = 0; vi.unstubAllGlobals(); });
+it.each(['anonymous', 'admin', 'france', 'sandrine'])('offers recovery independently of the %s session and blocked storage', async () => {
+  vi.stubGlobal('React', React);
+  vi.stubGlobal('window', { location: { pathname: '/dashboard' }, get sessionStorage() { throw new Error('Storage blocked'); } });
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Offline')));
+  const error = new TypeError('private-client@example.test');
+  const html = renderToStaticMarkup(GlobalError({ error }));
+  expect(html).toContain('Revenir à la connexion'); expect(html).toContain('href="/login"');
+  expect(html).not.toContain('private-client');
+  const effect = effects.shift()!; effect(); effect();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(fetch).mock.calls[0][1]?.body).not.toContain('private-client');
+  await Promise.resolve();
+});
