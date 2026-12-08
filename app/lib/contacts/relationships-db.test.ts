@@ -39,7 +39,7 @@ beforeAll(async () => {
   const atomic = readFileSync("supabase/migrations/20260825120000_make_contact_writes_atomic.sql", "utf8");
   const updateStart = atomic.indexOf("create or replace function public.update_contact_with_addresses(");
   await db.exec(atomic.slice(updateStart, atomic.indexOf("$$;", atomic.indexOf("as $$", updateStart)) + 3));
-  await db.exec(readFileSync("supabase/migrations/20261130163544_reliable_contact_merges.sql", "utf8")); await db.exec(readFileSync("supabase/migrations/20261208142923_contact_spouse_relationships.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261130163544_reliable_contact_merges.sql", "utf8")); await db.exec(readFileSync("supabase/migrations/20261208144605_contact_spouse_relationships.sql", "utf8"));
 }, 30000);
 afterAll(async () => { await db?.close(); });
 beforeEach(async () => {

@@ -29,3 +29,11 @@ Backup : `pre-contact-spouse-relationships-v1-2026-12-08`, SHA `7a53fb9b008ad13d
 Suite complète avant déploiement : 4 253 réussis, 0 échec, 7 ignorés. TypeScript réussi. Script lint présent mais ESLint absent des dépendances. Build Windows empêché par EBADF dans la génération Vinext des types de routes ; le résultat du build Vercel doit être vérifié séparément.
 
 La migration est exclusivement additive et ne crée aucune relation initiale. Aucun courriel, appel OpenAI, événement Google ou service payant n'est nécessaire.
+
+Migration appliquée par Supabase sous la version `20261208144605` ; le fichier local porte cette version. L'historique Supabase reste intact.
+
+Build Vercel réussi (47 s), déploiement `399e083` Ready. QA réel : lecture du lien HTTP 200 sur deux fiches, recherche nom/téléphone/courriel, sélection, annulation et Escape, navigation, F5, largeurs 390/393/414/430/1280/1440/1512 px sans débordement. Les écritures restent exclusivement testées dans l'environnement isolé. Aucune relation ni événement d'audit en Production après QA ; empreintes des données métier avant/après identiques.
+
+Console sans erreur et aucun journal runtime error/fatal pendant le QA. Une requête vers `assistant-forbes-B_mv6oVF.js` retourne 404, y compris dans un nouvel onglet ; l'Assistant s'ouvre néanmoins correctement sans envoyer de question. Cette anomalie de chargement n'est pas corrigée dans la mission relation conjoint.
+
+Les sept tests ignorés concernent des régressions OACIQ nécessitant des PDF privés ou un moteur de référence externe non fournis à cette exécution.
