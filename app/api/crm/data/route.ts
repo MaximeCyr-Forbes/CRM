@@ -4,6 +4,8 @@ import { BROKER_LABELS, normalizeClientProvenance, type ContactBroker } from "..
 import { TRANSACTION_STATUS_LABELS, type TransactionStatus } from "../../../data/transaction-types";
 import { isSameOriginRequest } from "../../../lib/google-calendar/config";
 import { getSupabaseAdmin } from "../../../lib/supabase/server";
+import { contactRelationshipCommand } from "../../../lib/contacts/relationship-service";
+import { relationshipMessages } from "../../../lib/contacts/relationships";
 import { isAddressHistoryUnavailableError } from "../../../lib/contact-addresses";
 import {
   attachAddressesInBatches,
@@ -84,6 +86,7 @@ function crmErrorResponse(error: unknown) {
     ? error as { code?: string; message?: string }
     : {};
   const message = details.message ?? "";
+  if (relationshipMessages[message]) return Response.json({ error: relationshipMessages[message] }, { status: message === "RELATIONSHIP_FORBIDDEN" ? 403 : 409 });
   if (details.code === "P0002" || /(?:Contact|Note) introuvable/i.test(message)) {
     return Response.json({ error: /Note/i.test(message) ? "Note introuvable." : "Contact introuvable." }, { status: 404 });
   }
@@ -287,6 +290,23 @@ async function POSTHandler(request: Request) {
   const client = getSupabaseAdmin();
 
   try {
+    if ((body.action === "updateContact" || body.action === "saveContactAddresses") && body.sharedAddressDecision) {
+      if (!isUuid(body.contactId) || !Array.isArray(body.addresses)) throw new Error("Contact invalide");
+      const decision = body.sharedAddressDecision as Record<string, unknown>;
+      if (!isUuid(decision.id) || !["one", "both"].includes(String(decision.scope))) throw new Error("Choix d’adresse invalide");
+      const addresses = body.addresses.map(addressPayload);
+      const primary = addresses.find(a => a.is_primary) ?? addresses[0];
+      if (!primary?.address) throw new Error("Adresse principale requise");
+      const { is_primary: _primary, label: _label, id: _id, ...address } = primary;
+      await contactRelationshipCommand(body.contactId, "edit", {
+        id: decision.id, version: decision.version, contactVersion: decision.contactVersion, otherVersion: decision.otherVersion,
+        scope: decision.scope, address, addresses,
+        ...(body.action === "updateContact" ? { values: contactValuesPayload(body.values ?? {}) } : {}),
+      });
+      const row = await client.from("contacts").select("*").eq("id", body.contactId).single();
+      if (row.error) throw row.error;
+      return Response.json({ data: (await attachAddresses([row.data], true))[0] });
+    }
     if (body.action === "addManualContact") {
       if (!isActorBroker(body.broker)) throw new Error("Courtier invalide");
       if (!isUuid(body.creationKey)) throw new Error("Clé de création invalide");

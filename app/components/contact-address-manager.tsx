@@ -9,21 +9,35 @@ import {
 } from "../data/contact-types";
 import { dedupeAddresses, fallbackAddresses, normalizeAddressKey, setPrimaryAddress } from "../lib/contact-addresses";
 import { useDialogLifecycle } from "../lib/use-dialog-lifecycle";
+import { primaryAddressFields } from "../lib/contact-addresses";
+import { SharedAddressChoice, type SharedAddressContext } from "./shared-address-choice";
+import type { SharedAddressDecision } from "../lib/contacts/relationships";
 
 const blankAddress: ContactAddressInput = {
   civicNumber: "", address: "", apartment: "", city: "", province: "", postalCode: "", country: "",
   isPrimary: false, label: "Autre",
 };
 
-export function ContactAddressManager({ contact, isSaving, onCancel, onSave }: {
+export function ContactAddressManager({ contact, isSaving, onCancel, onSave, sharedAddress }: {
   contact: Contact;
   isSaving: boolean;
   onCancel: () => void;
-  onSave: (addresses: ContactAddressInput[]) => void | Promise<void>;
+  onSave: (addresses: ContactAddressInput[], decision?: SharedAddressDecision) => void | Promise<void>;
+  sharedAddress?: SharedAddressContext;
 }) {
   const [addresses, setAddresses] = useState<ContactAddressInput[]>(() => fallbackAddresses(contact));
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
   const [draft, setDraft] = useState<ContactAddressInput>(blankAddress);
+  const [initialShared] = useState(sharedAddress);
+  const [initialAddress] = useState(() => normalizeAddressKey(contact));
+  const [scope, setScope] = useState<"one" | "both" | null>(null);
+  const [error, setError] = useState("");
+  const sharedChanged = Boolean(initialShared && normalizeAddressKey(primaryAddressFields(addresses)) !== initialAddress);
+  async function saveAddresses() {
+    if (sharedChanged && !scope) { setError("Choisissez à qui appliquer le changement d’adresse."); return; }
+    try { await onSave(dedupeAddresses(addresses), sharedChanged && initialShared && scope ? { ...initialShared, scope } : undefined); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Enregistrement impossible."); }
+  }
   useDialogLifecycle(true, onCancel);
 
   function edit(index: number) {
@@ -66,7 +80,9 @@ export function ContactAddressManager({ contact, isSaving, onCancel, onSave }: {
           <label className="address-primary-check"><input checked={draft.isPrimary} onChange={(e) => setDraft({ ...draft, isPrimary: e.target.checked, label: e.target.checked ? "Principale" : draft.label === "Principale" ? "Ancienne adresse" : draft.label })} type="checkbox" /> Définir comme adresse principale</label>
           <div className="address-manager-form-actions"><button onClick={() => { setEditingIndex(null); setDraft(blankAddress); }} type="button">ANNULER LA SAISIE</button><button type="submit">{editingIndex === null ? "AJOUTER" : "APPLIQUER"}</button></div>
         </form>
-        <footer className="address-manager-footer"><button onClick={onCancel} type="button">ANNULER</button><button disabled={isSaving} onClick={() => void onSave(dedupeAddresses(addresses))} type="button">{isSaving ? "ENREGISTREMENT…" : "ENREGISTRER LES ADRESSES"}</button></footer>
+        {sharedChanged && initialShared && <SharedAddressChoice name={initialShared.name} scope={scope} onChange={setScope} />}
+        {error && <p role="alert">{error}</p>}
+        <footer className="address-manager-footer"><button onClick={onCancel} type="button">ANNULER</button><button disabled={isSaving} onClick={() => void saveAddresses()} type="button">{isSaving ? "ENREGISTREMENT…" : "ENREGISTRER LES ADRESSES"}</button></footer>
       </section>
     </div>
   );

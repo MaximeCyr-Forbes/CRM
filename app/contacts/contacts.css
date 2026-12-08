@@ -209,3 +209,39 @@
 .contact-follow-up-completion button { color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 8px; padding: .6rem .75rem; min-height: 44px; text-align: left; cursor: pointer; }
 .contact-follow-up-completion button:disabled { opacity: .6; cursor: wait; }
 .contact-follow-up-completion p { margin: .35rem 0; overflow-wrap: anywhere; }
+.spouse-section { min-width: 0; }
+.spouse-section p, .spouse-section small { color: var(--text-muted, #64748b); }
+.spouse-section small, .spouse-identity strong, .spouse-address-options span { display: block; }
+.spouse-identity { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.spouse-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.spouse-identity .spouse-actions { margin-left: auto; }
+.spouse-section button, .spouse-actions a, .spouse-section a { color: #304c66; }
+.spouse-section details { margin-top: 16px; }
+.spouse-section summary { cursor: pointer; font-size: 13px; }
+.spouse-common { line-height: 1.7; overflow-wrap: anywhere; }
+.spouse-common > span { font-size: 10px; padding: 4px 8px; border-radius: 6px; background: #edf3f7; color: #304c66; }
+.spouse-dossiers { display: grid; gap: 10px; list-style: none; padding: 0; }
+.spouse-dialog { width: min(680px, calc(100vw - 28px)); max-height: calc(100dvh - 40px); overflow-y: auto; padding: 24px; }
+.spouse-dialog p { line-height: 1.6; }
+.spouse-dialog footer { justify-content: flex-end; margin-top: 24px; }
+.spouse-search { display: grid; gap: 8px; }
+.spouse-search input { width: 100%; min-height: 44px; border: 1px solid #dce4ed; border-radius: 8px; padding: 10px; }
+.spouse-candidates { max-height: 280px; overflow: auto; }
+.spouse-candidates > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid #edf0f4; }
+.spouse-candidates label { display: flex; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+.spouse-candidates small { display: block; color: #64748b; }
+.spouse-address-options { display: grid; gap: 8px; margin: 16px 0; }
+.spouse-address-options button { text-align: left; border: 1px solid #dce4ed; border-radius: 8px; padding: 12px; white-space: normal; }
+.spouse-address-options button[aria-pressed="true"] { background: #edf3f7; }
+.shared-address-choice { grid-column: 1 / -1; border: 1px solid #dce4ed; border-radius: 10px; padding: 16px; margin: 16px 0; }
+.shared-address-choice label { display: flex; gap: 8px; align-items: center; padding: 8px 0; }
+.shared-address-choice input { width: auto; }
+.shared-address-choice small { display: block; color: #64748b; }
+@media(max-width: 600px) {
+ .spouse-dialog { padding: 16px; }
+ .spouse-dialog .address-form-grid { grid-template-columns: 1fr; }
+ .spouse-dialog .address-form-grid > label { grid-column: auto; min-width: 0; }
+ .spouse-identity .spouse-actions { margin-left: 0; width: 100%; }
+ .spouse-actions button, .spouse-actions a { min-height: 44px; display: inline-flex; align-items: center; white-space: normal; }
+ .spouse-section .profile-section-heading { flex-wrap: wrap; gap: 12px; }
+}

@@ -10,6 +10,9 @@ import { ClientHistory } from "../../components/client-history";
 import { ContactEditorModal, type ContactEditorMode } from "../../components/contact-editor-modal";
 import { DriveDocumentsSection } from "../../components/drive-documents-section";
 import { ContactAddressManager } from "../../components/contact-address-manager";
+import { ContactSpouseSection } from "../../components/contact-spouse-section";
+import { useContactRelationship } from "../../lib/contacts/use-contact-relationship";
+import { relationshipContactName, type SharedAddressDecision } from "../../lib/contacts/relationships";
 import { ContactEmailModal } from "../../components/contact-email-modal";
 import { ContactPropertyHistory } from "../../components/contact-property-history";
 import { ExistingContactMergeModal, type ExistingMergeSelection } from "../../components/existing-contact-merge-modal";
@@ -70,7 +73,8 @@ export default function ContactProfilePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { contacts, assignContact, updateContact, saveContactAddresses, deleteContact, mergeContacts } = useContacts();
-  const { isLoading, isSaving, error, retryCalendarSync } = useCRMData();
+  const { isLoading, isSaving, error, retryCalendarSync, retry: reloadContacts } = useCRMData();
+  const relationshipState = useContactRelationship(params.contactId);
   const { getFollowUpDate } = useFollowUps();
   const { getNotesForContact, loadNotesForContact, addNote, updateNote, deleteNote } = useClientNotes();
   const { transactions } = useTransactions();
@@ -95,6 +99,12 @@ export default function ContactProfilePage() {
   const contact = contacts.find((item) => item.id === params.contactId);
   const { history: followUpHistory, historyError, refreshHistory } = useFollowUpHistory(params.contactId, contact?.updatedAt);
   const contactName = contact ? getContactName(contact) : "";
+  const spouseData = relationshipState.data;
+  const sharedAddress = spouseData?.relationship?.shared_address && spouseData.spouse ? {
+    id: spouseData.relationship.id, version: spouseData.relationship.updated_at,
+    contactVersion: spouseData.contact.updatedAt, otherVersion: spouseData.spouse.updatedAt, name: relationshipContactName(spouseData.spouse),
+  } : undefined;
+  async function refreshSpouse() { await Promise.all([relationshipState.refresh(), reloadContacts()]); }
   const followUpDate = contact ? getFollowUpDate(contact.id) : null;
   const notes = contact ? getNotesForContact(contact.id) : [];
   const linkedTransactions = useMemo(() => contact
@@ -308,10 +318,10 @@ export default function ContactProfilePage() {
     setConfirmation({ title: result.message });
   }
 
-  async function saveContact(values: ContactUpdate) {
+  async function saveContact(values: ContactUpdate, decision?: SharedAddressDecision) {
     const match = findDuplicateMatches(
       values,
-      contacts.filter((item) => item.id !== params.contactId),
+      contacts.filter((item) => item.id !== params.contactId && item.id !== spouseData?.spouse?.id),
     )[0];
     if (match) {
       setContactEditorMode(null);
@@ -322,7 +332,8 @@ export default function ContactProfilePage() {
       ]);
       return;
     }
-    await updateContact(params.contactId, values);
+    await updateContact(params.contactId, values, decision);
+    await refreshSpouse();
     const [birthday, mortgageRenewal] = await Promise.all([
       refreshBirthdaySyncStatus(params.contactId, Boolean(values.birthDate)),
       refreshMortgageRenewalSyncStatus(params.contactId, Boolean(values.mortgageRenewalDate)),
@@ -357,7 +368,7 @@ export default function ContactProfilePage() {
     <main className="client-page contacts-premium">
       <div className="profile-shell">
         <DataStatus />
-        {findDuplicateMatches(contact, contacts.filter((item) => item.id !== contact.id)).filter((match) => match.confidence === "strong").map((match) => (
+        {findDuplicateMatches(contact, contacts.filter((item) => item.id !== contact.id && item.id !== spouseData?.spouse?.id)).filter((match) => match.confidence === "strong").map((match) => (
           <div className="calendar-sync-state" key={match.contact.id}>
             <span>Doublon possible : {getContactName(match.contact)} · coordonnées identiques</span>
             <button type="button" onClick={() => setEditDuplicate({ existingId: match.contact.id, reasons: match.reasons, values: { ...contact } })}>COMPARER LES FICHES</button>
@@ -409,7 +420,7 @@ export default function ContactProfilePage() {
             <button className="profile-action profile-action-email" onClick={() => setIsEmailOpen(true)} type="button">
               Envoyer un courriel
             </button>
-            <button className="profile-action profile-action-tertiary" onClick={() => setContactEditorMode("full")} type="button">
+            <button className="profile-action profile-action-tertiary" disabled={!spouseData || Boolean(relationshipState.error)} onClick={() => setContactEditorMode("full")} type="button">
               Modifier
             </button>
           </div>
@@ -419,7 +430,7 @@ export default function ContactProfilePage() {
           <article className="profile-info-card">
             <div className="profile-card-heading">
               <p className="info-card-label">Coordonnées</p>
-              <button aria-label="Modifier les coordonnées" className="card-edit-button" onClick={() => setContactEditorMode("coordinates")} title="Modifier les coordonnées" type="button"><PencilIcon /></button>
+              <button aria-label="Modifier les coordonnées" className="card-edit-button" disabled={!spouseData || Boolean(relationshipState.error)} onClick={() => setContactEditorMode("coordinates")} title="Modifier les coordonnées" type="button"><PencilIcon /></button>
             </div>
             <div className="info-group">
               <span>Téléphone</span>
@@ -531,10 +542,11 @@ export default function ContactProfilePage() {
           </article>
         </section>
 
+        <ContactSpouseSection contact={contact} contacts={contacts} data={spouseData} error={relationshipState.error} onRefresh={refreshSpouse} listings={listings} transactions={transactions} />
         <section className="profile-addresses-section" aria-labelledby="profile-addresses-title">
-          <div className="profile-section-heading"><div><h2 id="profile-addresses-title">ADRESSES</h2></div><button onClick={() => setIsManagingAddresses(true)} type="button">GÉRER LES ADRESSES</button></div>
+          <div className="profile-section-heading"><div><h2 id="profile-addresses-title">ADRESSES</h2></div><button disabled={!spouseData || Boolean(relationshipState.error)} onClick={() => setIsManagingAddresses(true)} type="button">GÉRER LES ADRESSES</button></div>
           <div className="profile-address-list">
-            {contact.addresses.map((address) => <article key={address.id}><strong>{address.isPrimary ? "PRINCIPALE" : address.label.toLocaleUpperCase("fr-CA")}</strong><address>{getContactAddressLines(address).map((line) => <span key={line}>{line}</span>)}</address></article>)}
+            {contact.addresses.map((address) => <article key={address.id}><strong>{address.isPrimary ? "PRINCIPALE" : address.label.toLocaleUpperCase("fr-CA")}</strong><address>{getContactAddressLines(address).map((line) => <span key={line}>{line}</span>)}</address>{address.isPrimary && sharedAddress && spouseData?.spouse && <p className="spouse-common"><span>COMMUNE</span> Partagée avec <a href={`/contacts/${spouseData.spouse.id}`}>{sharedAddress.name}</a></p>}</article>)}
             {contact.addresses.length === 0 && <p>Aucune adresse enregistrée.</p>}
           </div>
         </section>
@@ -563,9 +575,10 @@ export default function ContactProfilePage() {
           mode={contactEditorMode}
           onCancel={() => setContactEditorMode(null)}
           onSave={saveContact}
+          sharedAddress={sharedAddress}
         />
       )}
-      {isManagingAddresses && <ContactAddressManager contact={contact} isSaving={isSaving} onCancel={() => setIsManagingAddresses(false)} onSave={async (addresses) => { await saveContactAddresses(contact.id, addresses); setIsManagingAddresses(false); setConfirmation({ title: "Adresses mises à jour" }); }} />}
+      {isManagingAddresses && <ContactAddressManager contact={contact} sharedAddress={sharedAddress} isSaving={isSaving} onCancel={() => setIsManagingAddresses(false)} onSave={async (addresses, decision) => { await saveContactAddresses(contact.id, addresses, decision); await refreshSpouse(); setIsManagingAddresses(false); setConfirmation({ title: "Adresses mises à jour" }); }} />}
 
       {editDuplicate && (() => {
         const existing = contacts.find((item) => item.id === editDuplicate.existingId);

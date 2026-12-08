@@ -121,6 +121,8 @@ async function POSTHandler(request: Request) {
     const code = error && typeof error === "object" && "message" in error ? String(error.message) : "";
     const explanations: Record<string, string> = {
       MERGE_STALE: "Une fiche a changé. Rechargez les contacts et vérifiez de nouveau la fusion.",
+      RELATIONSHIP_CONFLICT: "Les fiches ont des liens conjoints incompatibles. Vérifiez-les avant de fusionner. Aucune donnée modifiée.",
+      RELATIONSHIP_FORBIDDEN: "Un lien conjoint n’est pas accessible. Aucune fusion effectuée.",
       MERGE_FORBIDDEN: "Vous n’avez pas accès aux deux contacts.",
       MERGE_GOOGLE_PENDING: "Une fusion précédente attend sa réconciliation Google. Réessayez sa synchronisation avant une nouvelle fusion.",
       MERGE_FINALIZED_TRANSACTION: "Ce contact est lié à une transaction finalisée. Ses participants sont protégés : aucune fusion effectuée.",

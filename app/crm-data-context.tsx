@@ -12,6 +12,7 @@ import {
 } from "react";
 import { usePathname } from "next/navigation";
 import { useAuth } from "./auth-context";
+import type { SharedAddressDecision } from "./lib/contacts/relationships";
 import { useBroker } from "./broker-context";
 import type { ClientNote } from "./data/client-note-types";
 import type { CalendarSyncResult } from "./data/calendar-types";
@@ -125,8 +126,8 @@ type CRMDataContextValue = {
     nextDate: string | null,
   ) => Promise<CalendarSyncResult>;
   retryCalendarSync: (contactId: string) => Promise<CalendarSyncResult>;
-  updateContact: (contactId: string, values: ContactUpdate) => Promise<Contact>;
-  saveContactAddresses: (contactId: string, addresses: ReadonlyArray<ContactAddressInput>) => Promise<Contact>;
+  updateContact: (contactId: string, values: ContactUpdate, sharedAddressDecision?: SharedAddressDecision) => Promise<Contact>;
+  saveContactAddresses: (contactId: string, addresses: ReadonlyArray<ContactAddressInput>, sharedAddressDecision?: SharedAddressDecision) => Promise<Contact>;
   deleteContact: (contactId: string) => Promise<void>;
   mergeDraftIntoContact: (
     targetId: string,
@@ -488,9 +489,9 @@ export function CRMDataProvider({ children }: { children: ReactNode }) {
   );
 
   const saveContactAddresses = useCallback(
-    (contactId: string, addresses: ReadonlyArray<ContactAddressInput>) =>
+    (contactId: string, addresses: ReadonlyArray<ContactAddressInput>, sharedAddressDecision?: SharedAddressDecision) =>
       runWrite("Les adresses n’ont pas pu être enregistrées. Réessayez.", async () => {
-        const data = await crmDataRequest<ContactRow>({ action: "saveContactAddresses", contactId, addresses: [...addresses] });
+        const data = await crmDataRequest<ContactRow>({ action: "saveContactAddresses", contactId, addresses: [...addresses], sharedAddressDecision });
         const updated = mapContact(data);
         setContacts((current) => current.map((contact) => contact.id === contactId ? updated : contact));
         return updated;
@@ -613,7 +614,7 @@ export function CRMDataProvider({ children }: { children: ReactNode }) {
   );
 
   const updateContact = useCallback(
-    (contactId: string, values: ContactUpdate) =>
+    (contactId: string, values: ContactUpdate, sharedAddressDecision?: SharedAddressDecision) =>
       runWrite("Impossible de modifier le contact.", async () => {
         const currentContact = contacts.find((contact) => contact.id === contactId);
         if (!currentContact) throw new Error("Contact introuvable.");
@@ -623,7 +624,7 @@ export function CRMDataProvider({ children }: { children: ReactNode }) {
         const addresses = editedPrimary
           ? setPrimaryAddress(mergeAddressCollections([editedPrimary], previousAddresses), normalizeAddressKey(editedPrimary))
           : previousAddresses;
-        const data = await crmDataRequest<ContactRow>({ action: "updateContact", contactId, values, addresses });
+        const data = await crmDataRequest<ContactRow>({ action: "updateContact", contactId, values, addresses, sharedAddressDecision });
         let updated = mapContact(data);
         setContacts((current) => current.map((contact) => contact.id === contactId ? updated : contact));
         if (brokerChanged && (updated.nextFollowUpDate || updated.googleCalendarEventId)) {

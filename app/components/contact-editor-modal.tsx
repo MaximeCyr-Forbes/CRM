@@ -11,6 +11,9 @@ import {
 } from "../data/contact-types";
 import { hasMinimumContactIdentity } from "../lib/contact-normalization";
 import { useDialogLifecycle } from "../lib/use-dialog-lifecycle";
+import { normalizeAddressKey } from "../lib/contact-addresses";
+import { SharedAddressChoice, type SharedAddressContext } from "./shared-address-choice";
+import type { SharedAddressDecision } from "../lib/contacts/relationships";
 
 export type ContactEditorMode = "full" | "coordinates" | "responsibility";
 
@@ -20,12 +23,14 @@ export function ContactEditorModal({
   mode = "full",
   onCancel,
   onSave,
+  sharedAddress,
 }: {
   contact: Contact;
   isSaving: boolean;
   mode?: ContactEditorMode;
   onCancel: () => void;
-  onSave: (values: ContactUpdate) => Promise<void>;
+  onSave: (values: ContactUpdate, decision?: SharedAddressDecision) => Promise<void>;
+  sharedAddress?: SharedAddressContext;
 }) {
   const [values, setValues] = useState<ContactUpdate>({
     firstName: contact.firstName,
@@ -48,6 +53,10 @@ export function ContactEditorModal({
     status: contact.status,
   });
   const [error, setError] = useState<string | null>(null);
+  const [initialShared] = useState(sharedAddress);
+  const [initialAddress] = useState(() => normalizeAddressKey(contact));
+  const [scope, setScope] = useState<"one" | "both" | null>(null);
+  const sharedChanged = Boolean(initialShared && normalizeAddressKey(values) !== initialAddress);
   useDialogLifecycle(true, onCancel);
   const showCoordinates = mode === "full" || mode === "coordinates";
   const showResponsibility = mode === "full" || mode === "responsibility";
@@ -64,7 +73,9 @@ export function ContactEditorModal({
       return;
     }
     setError(null);
-    await onSave(values);
+    if (sharedChanged && !scope) { setError("Choisissez à qui appliquer le changement d’adresse."); return; }
+    try { await onSave(values, sharedChanged && initialShared && scope ? { ...initialShared, scope } : undefined); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Enregistrement impossible."); }
   }
 
   return (
@@ -96,7 +107,8 @@ export function ContactEditorModal({
             <label><span>Priorité</span><select onChange={(event) => setValues((current) => ({ ...current, priority: event.target.value === "" ? null : event.target.value as ContactUpdate["priority"] }))} value={values.priority ?? ""}><option value="">Non renseignée</option><option value="hot">Chaud</option><option value="warm">Tiède</option><option value="cold">Froid</option></select></label>
             <label><span>Statut</span><select onChange={(event) => setValues((current) => ({ ...current, status: event.target.value as ContactUpdate["status"] }))} value={values.status}><option value="active">Actif</option><option value="inactive">Inactif</option></select></label>
           </>}
-          {error && <p className="import-error">{error}</p>}
+          {sharedChanged && initialShared && <SharedAddressChoice name={initialShared.name} scope={scope} onChange={setScope} />}
+          {error && <p className="import-error" role="alert">{error}</p>}
           <div className="contact-editor-actions"><button onClick={onCancel} type="button">ANNULER</button><button disabled={isSaving} type="submit">{isSaving ? "ENREGISTREMENT…" : "ENREGISTRER"}</button></div>
         </form>
       </section>
