@@ -1,6 +1,6 @@
 import type { Contact, ContactAddressInput } from "../data/contact-types";
 import { normalizeAddressKey } from "./contact-addresses";
-import { formatPostalLabel, postalAddressChoices, type PostalLabel } from "./postal-labels";
+import { formatPostalLabel, postalAddressChoices, resolvePrimaryPostalAddress, type PostalLabel } from "./postal-labels";
 import { relationshipAddressFromRow, type SpouseRelationship } from "./contacts/relationships";
 
 export type PostalDecision = { mode: "confirm" | "first" | "second" | "separate" | "exclude"; version: string };
@@ -14,7 +14,7 @@ export type PostalCouple = {
 export type PostalPlan = { recipients: PostalRecipient[]; couples: PostalCouple[]; selectedCount: number; groupedCount: number; excludedIds: string[]; pending: number };
 
 function name(contact: Contact) { return `${contact.firstName.trim()} ${contact.lastName.trim()}`.trim().normalize("NFC").toLocaleUpperCase("fr-CA"); }
-function primary(contact: Contact) { return postalAddressChoices(contact).find(address => address.isPrimary); }
+function primary(contact: Contact) { return resolvePrimaryPostalAddress(contact).address; }
 function individual(contact: Contact, addressId?: string): PostalRecipient {
   return { ...formatPostalLabel(contact, addressId), memberIds: [contact.id], names: [name(contact)], grouped: false };
 }
@@ -33,6 +33,12 @@ export function planPostalHouseholds(contacts: Contact[], relationships: SpouseR
   const byId = new Map(contacts.map(contact => [contact.id, contact]));
   const selected = [...new Set(options.ids)];
   if (selected.some(id => !byId.has(id))) throw new Error("POSTAL_FORBIDDEN");
+  // Validate even overrides for spouses or excluded recipients, using server-authorized records.
+  for (const [id, addressId] of Object.entries(options.addresses)) {
+    const contact = byId.get(id);
+    if (!contact) throw new Error("POSTAL_FORBIDDEN");
+    formatPostalLabel(contact, addressId);
+  }
   const links = new Map<string, SpouseRelationship>();
   for (const link of relationships) {
     if (link.status !== "active" || !byId.has(link.contact_a_id) || !byId.has(link.contact_b_id) || link.contact_a_id === link.contact_b_id) continue;
@@ -53,7 +59,9 @@ export function planPostalHouseholds(contacts: Contact[], relationships: SpouseR
     consumed.add(a.id); consumed.add(b.id);
     const pa = primary(a), pb = primary(b);
     const first = individual(a, options.addresses[a.id]); const second = individual(b, options.addresses[b.id]);
-    const shared = link.shared_address ? { ...relationshipAddressFromRow(link.shared_address), label: "Principale" as const, isPrimary: true } : undefined;
+    const candidate = link.shared_address ? { ...relationshipAddressFromRow(link.shared_address), label: "Principale" as const, isPrimary: true } : undefined;
+    // A saved household address is not proof that it remains either contact's current primary.
+    const shared = candidate && pa && pb && normalizeAddressKey(candidate) === normalizeAddressKey(pa) && normalizeAddressKey(candidate) === normalizeAddressKey(pb) ? candidate : undefined;
     const situation = shared ? "confirmed" : pa && pb && normalizeAddressKey(pa) && normalizeAddressKey(pa) === normalizeAddressKey(pb) ? "same" : "different";
     const version = JSON.stringify([link.id, link.updated_at, link.shared_address, a.updatedAt, b.updatedAt, name(a), name(b), postalAddressChoices(a), postalAddressChoices(b)]);
     const decision = options.decisions[link.id];

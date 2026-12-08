@@ -6,7 +6,7 @@ import { requireApiAccess } from "../../../lib/crm-access";
 import { isSameOriginRequest } from "../../../lib/google-calendar/config";
 import { preparePostalPlan } from "../../../lib/postal-households-server";
 import { generateLabelsPDF } from "../../../lib/postal-labels-pdf";
-import { MAX_LABELS } from "../../../lib/postal-labels";
+import { MAX_LABELS, POSTAL_PRIMARY_ONLY } from "../../../lib/postal-labels";
 
 export const dynamic = "force-dynamic";
 const input = z.object({
@@ -39,6 +39,7 @@ async function POSTHandler(request: Request) {
     return new Response(new Uint8Array(bytes), { headers: { ...headers, "Content-Type": "application/pdf", "Content-Disposition": 'attachment; filename="etiquettes-basics-31341.pdf"' } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
+    if (message === POSTAL_PRIMARY_ONLY) return Response.json({ error: message }, { status: 400, headers });
     if (message === "POSTAL_FORBIDDEN") return Response.json({ error: "Un ou plusieurs contacts ne sont plus accessibles. Actualisez la sélection." }, { status: 403, headers });
     return Response.json({ error: "Préparation impossible. Vérifiez les adresses et actualisez la sélection." }, { status: 409, headers });
   }

@@ -8,6 +8,7 @@ vi.mock("../../../lib/google-calendar/config", () => ({ isSameOriginRequest: moc
 vi.mock("../../../lib/postal-households-server", () => ({ preparePostalPlan: mocks.prepare }));
 vi.mock("../../../lib/postal-labels-pdf", () => ({ generateLabelsPDF: mocks.pdf }));
 import { POST } from "./route";
+import { POSTAL_PRIMARY_ONLY } from "../../../lib/postal-labels";
 const id = "11111111-1111-4111-8111-111111111111", token = "a".repeat(64);
 const request = (body: object) => new Request("https://crm.test/api/contacts/postal-labels", { method: "POST", body: JSON.stringify({ ids: [id], action: "prepare", ...body }) });
 beforeEach(() => {
@@ -38,4 +39,11 @@ it("rejects an outdated preview, unconfirmed couple, and unconfirmed bulk count"
 it("does not leak SQL errors, inaccessible names or relationship information", async () => {
   mocks.prepare.mockRejectedValue(new Error("POSTAL_FORBIDDEN")); expect((await POST(request({}))).status).toBe(403);
   mocks.prepare.mockRejectedValue(new Error("PRIVATE SQL MARIE")); const response = await POST(request({})); expect(await response.text()).not.toContain("MARIE");
+});
+it.each(["prepare", "generate"])("returns an explicit validation error for historical overrides during %s", async action => {
+  mocks.prepare.mockRejectedValue(new Error(POSTAL_PRIMARY_ONLY));
+  const response = await POST(request({ action, addresses: { [id]: "old" }, token }));
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ error: POSTAL_PRIMARY_ONLY });
+  expect(mocks.pdf).not.toHaveBeenCalled();
 });

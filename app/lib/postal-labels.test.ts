@@ -39,12 +39,32 @@ describe("postal address validation", () => {
     const a = { ...contact(), id: "old", isPrimary: false, label: "Ancienne adresse" } as unknown as Contact["addresses"][number];
     const c = contact({ addresses: [a] });
     expect(formatPostalLabel(c).status).toBe("incomplete");
-    expect(formatPostalLabel(c, "old").status).toBe("complete");
-    expect(formatPostalLabel(c, "missing").status).toBe("incomplete");
+    expect(() => formatPostalLabel(c, "old")).toThrow("Seule l’adresse principale");
+    expect(() => formatPostalLabel(c, "missing")).toThrow("Seule l’adresse principale");
   });
   it("uses the official primary and does not duplicate the civic number", () => {
     const a = { ...contact(), id: "primary", isPrimary: true, label: "Principale", address: "811 Avenue Pierre-Dansereau" } as unknown as Contact["addresses"][number];
     expect(formatPostalLabel(contact({ addresses: [a] })).lines[1]).toBe("519-811 AV PIERRE-DANSEREAU");
+  });
+  it("never substitutes a complete historical address for an incomplete primary", () => {
+    const old = { ...contact(), id: "old", isPrimary: false, label: "Ancienne adresse" } as unknown as Contact["addresses"][number];
+    const main = { ...old, id: "main", isPrimary: true, label: "Principale" as const, city: "", apartment: "312" };
+    const c = contact({ addresses: [old, main] });
+    expect(formatPostalLabel(c)).toMatchObject({ status: "incomplete", issues: expect.arrayContaining(["Adresse principale à compléter."]) });
+    expect(formatPostalLabel(c).lines[1]).toContain("312-");
+    expect(() => formatPostalLabel(c, "old")).toThrow("Seule l’adresse principale");
+    expect(formatPostalLabel(contact({ addresses: [main, { ...old, isPrimary: true }] }))).toMatchObject({ status: "invalid", lines: [], issues: ["Plusieurs adresses principales : corrigez la fiche Contact."] });
+  });
+  it("100 contacts and a 30-label PDF use only primary addresses", async () => {
+    const labels = Array.from({ length: 100 }, (_, i) => {
+      const main = { ...contact(), id: `main-${i}`, isPrimary: true, label: "Principale", address: "Rue Principale" } as unknown as Contact["addresses"][number];
+      return formatPostalLabel(contact({ id: String(i), addresses: [{ ...main, id: `old-${i}`, isPrimary: false, address: "Rue Historique" }, main] }));
+    });
+    expect(labels.every(label => label.status === "complete" && label.lines[1].includes("RUE PRINCIPALE"))).toBe(true);
+    expect(JSON.stringify(labels)).not.toContain("HISTORIQUE");
+    const pdf = await PDFDocument.load(await generateLabelsPDF(labels.slice(0, 30), 1, 1));
+    expect(pdf.getPageCount()).toBe(1);
+    expect(pdf.getPage(0).getSize()).toEqual({ width: 612, height: 792 });
   });
   it("preserves foreign countries and foreign postal codes", () => {
     const result = formatPostalLabel(contact({ country: "France", postalCode: "75001", province: "", city: "Paris" }));

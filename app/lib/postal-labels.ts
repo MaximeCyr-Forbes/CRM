@@ -19,12 +19,24 @@ export function formatCanadianPostalCode(value: string) {
   return /^[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTVWXYZ]\d[ABCEGHJ-NPRSTVWXYZ]\d$/.test(compact)
     ? `${compact.slice(0, 3)} ${compact.slice(3)}` : null;
 }
-export function postalAddressChoices(contact: Contact) { return fallbackAddresses(contact); }
+export const POSTAL_PRIMARY_ONLY = "Seule l’adresse principale peut être utilisée pour l’impression postale.";
+export function resolvePrimaryPostalAddress(contact: Contact): { address?: ContactAddressInput; issue?: string; status: PostalLabel["status"] } {
+  const choices = fallbackAddresses(contact);
+  const primary = choices.filter(address => address.isPrimary);
+  if (primary.length > 1) return { status: "invalid", issue: "Plusieurs adresses principales : corrigez la fiche Contact." };
+  if (!primary.length) return { status: choices.length ? "incomplete" : "absent", issue: "Adresse principale manquante. Définissez-la dans la fiche Contact." };
+  return { address: primary[0], status: "complete" };
+}
+export function postalAddressChoices(contact: Contact) {
+  const { address } = resolvePrimaryPostalAddress(contact);
+  return address ? [address] : [];
+}
 export function formatPostalLabel(contact: Contact, addressId?: string): PostalLabel {
-  const choices = postalAddressChoices(contact);
-  const address: ContactAddressInput | undefined = addressId ? choices.find(item => item.id === addressId) : choices.find(item => item.isPrimary);
+  const resolved = resolvePrimaryPostalAddress(contact);
+  const address = resolved.address;
+  if (addressId !== undefined && (!address || address.id !== addressId)) throw new Error(POSTAL_PRIMARY_ONLY);
   const result: PostalLabel = { contactId: contact.id, lines: [], status: "complete", issues: [] };
-  if (!address) return { ...result, status: choices.length ? "incomplete" : "absent", issues: [choices.length ? "Choisir une adresse : aucune adresse principale disponible." : "Adresse absente."] };
+  if (!address) return { ...result, status: resolved.status, issues: [resolved.issue!] };
   const name = upper([contact.firstName, contact.lastName].filter(Boolean).join(" "));
   if (!name) result.issues.push("Nom du contact manquant.");
   const country = upper(address.country);
@@ -53,6 +65,7 @@ export function formatPostalLabel(contact: Contact, addressId?: string): PostalL
     canadian ? `${upper(address.city)} ${province}  ${postal ?? upper(address.postalCode)}` : [upper(address.city), upper(address.province), upper(address.postalCode)].filter(Boolean).join(" "),
     ...(!canadian && country ? [country] : [])].filter(Boolean);
   if (result.issues.length && result.status === "complete") result.status = "incomplete";
+  if (result.issues.length) result.issues.unshift("Adresse principale à compléter.");
   return result;
 }
 export function labelPosition(index: number) {

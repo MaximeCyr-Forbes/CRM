@@ -18,6 +18,16 @@ function choose(contacts: Contact[], link: SpouseRelationship, mode: PostalDecis
   return planPostalHouseholds(contacts, [link], options(ids, { [link.id]: { mode, version: initial.couples[0].version } }));
 }
 describe("final postal recipients", () => {
+  it("does not reuse an officially saved household address after both primaries change", () => {
+    const changed = [a, b].map(c => ({ ...c, addresses: [{ ...c, id: `old-${c.id}`, isPrimary: false, label: "Ancienne adresse" }, { ...c, id: `main-${c.id}`, isPrimary: true, label: "Principale", address: "Rue Actuelle" }] } as unknown as Contact));
+    const initial = planPostalHouseholds(changed, [relationship()], options());
+    expect(initial.pending).toBe(1);
+    expect(initial.couples[0].sharedLines).toEqual([]);
+    const separate = choose(changed, relationship(), "separate");
+    expect(separate.recipients.every(label => label.lines[1].includes("RUE ACTUELLE"))).toBe(true);
+    const confirmed = choose(changed, relationship(), "confirm");
+    expect(confirmed.recipients[0].lines[1]).toContain("RUE ACTUELLE");
+  });
   it("prints an individual once", () => { expect(planPostalHouseholds([a], [], options(["a"])).recipients).toHaveLength(1); });
   it.each([["a"], ["b"], ["a", "b"], ["b", "a"], ["a", "a", "b"]])("groups the canonical pair for selection %j", (...ids) => {
     const plan = planPostalHouseholds([a, b], [relationship()], options(ids));

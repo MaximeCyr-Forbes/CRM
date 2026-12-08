@@ -27,6 +27,8 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it("requires address confirmation and previews the two names from one selected spouse", async () => {
   render(<ContactLabelModal contacts={[a]} onClose={() => {}} />);
   const choice = await screen.findByLabelText("Choix pour cette impression");
+  expect(screen.queryByLabelText("Adresse à imprimer")).toBeNull();
+  expect(screen.getByText("Adresses principales (1)")).toBeTruthy();
   const generate = screen.getByRole("button", { name: "Générer le PDF" });
   expect((generate as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(choice, { target: { value: "confirm" } });

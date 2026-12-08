@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BROKER_LABELS, getContactName, type Contact } from "../data/contact-types";
-import { distributeLabels, formatPostalLabel, MAX_LABELS, postalAddressChoices } from "../lib/postal-labels";
+import { distributeLabels, formatPostalLabel, MAX_LABELS } from "../lib/postal-labels";
 import type { LabelLayout } from "../lib/postal-labels-pdf";
 import type { PostalDecision, PostalPlan } from "../lib/postal-households";
 import "./contact-labels.css";
@@ -18,7 +18,6 @@ export function ContactLabelModal({ contacts, filterIds = [], onClose, onExclude
   const [copies, setCopies] = useState(1);
   const [start, setStart] = useState(1);
   const [order, setOrder] = useState("name");
-  const [addressIds, setAddressIds] = useState<Record<string, string>>({});
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [page, setPage] = useState(0);
   const [layouts, setLayouts] = useState<{ key: string; values: Record<string, { layout: LabelLayout | null; error: string }> } | null>(null);
@@ -45,7 +44,7 @@ export function ContactLabelModal({ contacts, filterIds = [], onClose, onExclude
     if (order === "filter") values.sort((a, b) => (filterOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (filterOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER));
     return values;
   }, [contacts, excluded, order, filterIds]);
-  const requestKey = JSON.stringify({ ids: selected.map(contact => contact.id), addresses: addressIds, decisions });
+  const requestKey = JSON.stringify({ ids: selected.map(contact => contact.id), addresses: {}, decisions });
   useEffect(() => {
     const controller = new AbortController();
     setServerPlan(null); setPlanError("");
@@ -127,18 +126,17 @@ export function ContactLabelModal({ contacts, filterIds = [], onClose, onExclude
         <option value="pending" disabled>Choisir une option</option>
         {couple.situation === "confirmed" && <option value="shared" disabled>Adresse commune officielle</option>}
         {couple.situation === "same" && <option value="confirm">Confirmer l’adresse commune</option>}
-        <option value="first">Adresse du premier contact</option><option value="second">Adresse du deuxième contact</option>
+        <option value="first">Adresse principale du premier contact</option><option value="second">Adresse principale du deuxième contact</option>
         <option value="separate">Imprimer séparément — deux étiquettes distinctes</option><option value="exclude">Exclure ce couple pour le moment</option>
       </select></label>
       {couple.situation === "confirmed" && couple.mode !== "shared" && <button type="button" onClick={() => setDecisions(current => { const next = { ...current }; delete next[couple.id]; return next; })}>Utiliser l’adresse commune officielle</button>}
     </article>)}</div></section>}
-    <details open={invalid > 0}><summary>Choisir une autre adresse individuelle ({selected.length})</summary>
+    <details open={invalid > 0}><summary>Adresses principales ({selected.length})</summary>
       {ready && invalid > 0 && <p role="status">{invalid} contact(s) nécessitent une correction ou une exclusion avant génération.</p>}
       <div className="postal-recipients">{selected.map((contact) => {
-        const label = formatPostalLabel(contact, addressIds[contact.id]);
-        const choices = postalAddressChoices(contact);
+        const label = formatPostalLabel(contact);
         const layoutError = ready ? layouts?.values[contact.id]?.error : "";
-        return <article key={contact.id}><strong>{getContactName(contact)}</strong><label>Adresse à imprimer<select value={addressIds[contact.id] ?? choices.find(item => item.isPrimary)?.id ?? ""} onChange={event => setAddressIds(current => ({ ...current, [contact.id]: event.target.value }))}><option value="" disabled>Choisir une adresse</option>{choices.map(address => <option key={address.id} value={address.id}>{address.isPrimary ? "Adresse principale" : address.label} — {[address.apartment, address.civicNumber, address.address, address.city].filter(Boolean).join(" ")}</option>)}</select></label><pre>{label.lines.join("\n")}</pre><p className="postal-error">{[...label.issues, layoutError].filter(Boolean).join(" ")}</p><a href={`/contacts/${encodeURIComponent(contact.id)}?returnTo=${encodeURIComponent(returnTo)}`}>Ouvrir la fiche</a><button type="button" onClick={() => exclude(contact.id)}>Exclure de l’impression</button></article>;
+        return <article key={contact.id}><strong>{getContactName(contact)}</strong><p>Adresse principale</p><pre>{label.lines.join("\n")}</pre><p className="postal-error">{[...label.issues, layoutError].filter(Boolean).join(" ")}</p><a href={`/contacts/${encodeURIComponent(contact.id)}?returnTo=${encodeURIComponent(returnTo)}`}>Ouvrir la fiche</a><button type="button" onClick={() => exclude(contact.id)}>Exclure de l’impression</button></article>;
       })}</div>
     </details>
     <details open><summary>Destinataires postaux finaux ({labels.length})</summary><div className="postal-recipients">{labels.map(label => <article key={label.contactId}>

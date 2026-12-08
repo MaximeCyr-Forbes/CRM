@@ -56,3 +56,7 @@ it("uses primary address history rather than an obsolete contact projection", as
   tables.contact_addresses = [{ ...address, id: "new", contact_id: a, is_primary: true, apartment: "888", label: "Principale" }, { ...address, id: "old", contact_id: a, is_primary: false }];
   expect((await prepare()).recipients[0].lines[1]).toContain("888-811");
 });
+it("rejects a historical override loaded from the server even for a grouped spouse", async () => {
+  tables.contact_addresses = [{ ...address, id: "main", contact_id: a, is_primary: true }, { ...address, id: "old", contact_id: a, is_primary: false }];
+  await expect(withSupabaseClient(client, () => preparePostalPlan({ ids: [a], addresses: { [a]: "old" }, decisions: {} }))).rejects.toThrow("Seule l’adresse principale");
+});
