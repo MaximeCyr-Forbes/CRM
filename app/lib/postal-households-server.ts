@@ -10,7 +10,7 @@ const columns = "id,first_name,last_name,broker,civic_number,address,apartment,c
 function missingTable(error: unknown) {
   return Boolean(error && typeof error === "object" && "code" in error && ["42P01", "PGRST205"].includes(String(error.code)));
 }
-function mapPostalContact(row: Row, addresses: Row[]): Contact {
+export function mapPostalContact(row: Row, addresses: Row[]): Contact {
   return {
     ...relationshipAddressFromRow(row), id: String(row.id), firstName: String(row.first_name ?? ""), lastName: String(row.last_name ?? ""),
     broker: row.broker as Contact["broker"], createdAt: String(row.created_at), updatedAt: String(row.updated_at),

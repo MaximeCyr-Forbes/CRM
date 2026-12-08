@@ -2,6 +2,7 @@
 
 import "./contacts.css";
 import { ContactLabelModal, PrinterIcon } from "../components/contact-label-modal";
+import { ContactWorksheetModal } from "../components/contact-worksheet-modal";
 import { usePrintSelection } from "../lib/contacts/print-selection";
 import { compareContacts, parseContactSort } from "../lib/contacts/sort";
 
@@ -203,6 +204,7 @@ export default function ContactsPage() {
   const { selectedBroker, workingBroker, workspaceUser } = useBroker();
   const { printIds, setPrintIds } = usePrintSelection(workspaceUser ?? "anonymous");
   const [isPrintOpen, setIsPrintOpen] = useState(() => searchParams.get("labels") === "1");
+  const [isWorksheetOpen, setIsWorksheetOpen] = useState(false);
   const [printSelectionError, setPrintSelectionError] = useState("");
   const {
     contacts,
@@ -708,6 +710,7 @@ export default function ContactsPage() {
           <div><p className="section-kicker">{isLoading ? "…" : contacts.length} contacts</p><h1>Contacts</h1></div>
           <div className="contacts-main-actions">
             <button className="contact-action" disabled={isLoading} onClick={() => setIsPrintOpen(true)} type="button"><PrinterIcon /> Imprimer des étiquettes</button>
+            <button className="contact-action" disabled={isLoading} onClick={() => setIsWorksheetOpen(true)} type="button"><PrinterIcon /> Feuille de sélection</button>
             <button className="contact-action contact-action-primary" disabled={isSaving} onClick={openManualModal} type="button">Ajouter un contact</button>
             <button className="contact-action" disabled={isSaving} onClick={() => setImportKind("csv")} type="button">Importer CSV</button>
             <button className="contact-action" disabled={isSaving} onClick={() => setImportKind("vcard")} type="button">Importer vCard</button>
@@ -759,6 +762,7 @@ export default function ContactsPage() {
       {isBulkDeleteModalOpen && selectedContacts.length > 0 && <ContactBulkDeleteModal contacts={selectedContacts} isDeleting={isBulkDeleting} onClose={() => { if (!isBulkDeleting) setIsBulkDeleteModalOpen(false); }} onConfirm={() => void confirmBulkDelete()} progress={bulkDeleteProgress} />}
 
       {isPrintOpen && <ContactLabelModal contacts={printContacts} filterIds={visibleContacts.map(contact => contact.id)} returnTo={printReturnTo} onExclude={id => setPrintIds(current => current.filter(item => item !== id))} onClose={() => { setIsPrintOpen(false); if (searchParams.get("labels")) router.replace(contactsListHref(currentQuery, { labels: null }), { scroll: false }); }} />}
+      {isWorksheetOpen && <ContactWorksheetModal selectedIds={printIds} filteredIds={visibleContacts.map(contact => contact.id)} onClose={() => setIsWorksheetOpen(false)} />}
       {manualStep !== "closed" && <div className="contact-modal-backdrop"><section aria-labelledby="manual-contact-title" aria-modal="true" className="contact-modal contact-modal-medium" onKeyDown={(event) => { if (event.key === "Escape" && !isSaving) { event.stopPropagation(); closeManualModal(); } }} role="dialog">
         <header className="contact-modal-header"><div>{manualStep !== "details" && <p className="section-kicker">Attribution obligatoire</p>}<h2 id="manual-contact-title">{manualStep === "details" ? "Ajouter un contact" : "À QUI ATTRIBUER CE CONTACT ?"}</h2></div><button autoFocus={manualStep === "details"} aria-label="Fermer" onClick={closeManualModal} type="button">×</button></header>
         {manualStep === "details" ? <form className="manual-contact-form" onSubmit={submitManualDetails}>
