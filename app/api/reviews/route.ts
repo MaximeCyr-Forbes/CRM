@@ -18,7 +18,7 @@ const payload = z.discriminatedUnion("action",[
   draft.extend({action:z.literal("save"),url:z.string().trim().max(512),version:z.uuid().nullable()}),
   z.object({action:z.literal("last"),contactId:z.uuid()}),
   target.extend({action:z.literal("preview")}),
-  target.extend({action:z.literal("send"),confirmed:z.literal(true), consent:z.literal(true), repeat:z.boolean(),
+  target.extend({action:z.literal("send"),confirmed:z.literal(true), consent:z.literal(true).optional(), repeat:z.boolean(),
     attempt:z.uuid(), expires:z.number().int(), proof:z.string().length(64)})
 ]);
 const stale = "Les informations ont changé. Actualisez et prévisualisez de nouveau.";

@@ -65,7 +65,9 @@ it("recherche par téléphone ou courriel, prévisualise puis annule sans envoi"
   fireEvent.click(screen.getByText("Prévisualiser"));
   fireEvent.click(await screen.findByText("Envoyer la demande"));
   const dialog=screen.getByRole("dialog");
-  expect(dialog.querySelectorAll("input:required")).toHaveLength(2);
+  expect(dialog.querySelector('[name="consent"]')).toBeNull();
+  expect(dialog.querySelectorAll("input:required")).toHaveLength(1);
+  expect(dialog.querySelector('[name="repeat"]:required')).toBeTruthy();
   fireEvent.click(screen.getByRole("button",{name:"Annuler"}));
   expect(actions).toEqual(["load","last","preview"]);
 });

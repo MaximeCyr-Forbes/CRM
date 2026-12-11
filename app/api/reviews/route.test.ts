@@ -25,7 +25,7 @@ function post(body:object,origin="https://crm.test"){
 async function confirmation(){
   const result=await post({...target,action:"preview"});
   expect(result.status).toBe(200);
-  return {...await result.json(),...target,action:"send",confirmed:true,consent:true,repeat:false};
+  return {...await result.json(),...target,action:"send",confirmed:true,repeat:false};
 }
 beforeEach(()=>{
   vi.clearAllMocks();
