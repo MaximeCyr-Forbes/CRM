@@ -79,9 +79,14 @@ export function escapeGmailMessageHtml(message: string) {
     .replace(/\r\n|\r|\n/g, "<br>");
 }
 
-export function gmailMessageHtml(message: string, identity: GmailSendAsIdentity | null) {
+export function gmailMessageHtml(message: string, identity: GmailSendAsIdentity | null, reviewUrl?: string) {
   const signature = identity?.signature?.trim() ? identity.signature : "";
-  return `<div dir="ltr">${escapeGmailMessageHtml(message)}${signature ? `<br><br>${signature}` : ""}</div>`;
+  let body = escapeGmailMessageHtml(message);
+  if (reviewUrl?.startsWith("https://")) {
+    const href = escapeGmailMessageHtml(reviewUrl);
+    body = body.replace(href, () => `<a href="${href}" target="_blank" rel="noopener noreferrer">Donner un avis Google ⭐</a>`);
+  }
+  return `<div dir="ltr">${body}${signature ? `<br><br>${signature}` : ""}</div>`;
 }
 
 function formatMailbox(identity: GmailSendAsIdentity) {
@@ -107,13 +112,14 @@ export function buildGmailRawMessage(
   input: GmailMessageInput,
   identity: GmailSendAsIdentity | null = null,
   boundary = `=_Forbes_${crypto.randomUUID().replace(/-/g, "")}`,
+  reviewUrl?: string,
 ) {
   const { to, subject, message } = validateGmailMessage(input);
   const signatureHtml = identity?.signature?.trim() ? identity.signature : "";
   const signatureText = signatureHtml ? gmailSignatureHtmlToText(signatureHtml) : "";
   const normalizedMessage = message.replace(/\r\n|\r|\n/g, "\r\n");
   const textBody = `${normalizedMessage}${signatureText ? `\r\n\r\n${signatureText}` : ""}`;
-  const htmlBody = gmailMessageHtml(message, identity);
+  const htmlBody = gmailMessageHtml(message, identity, reviewUrl);
   const mailbox = identity ? formatMailbox(identity) : null;
   const replyTo = identity?.replyToAddress?.trim();
   const headers = [
@@ -167,9 +173,9 @@ export async function prepareGmailSender(broker: CalendarBroker) {
   return { connection, identity };
 }
 
-export async function sendPreparedGmailMessage(sender: Awaited<ReturnType<typeof prepareGmailSender>>, input: GmailMessageInput) {
+export async function sendPreparedGmailMessage(sender: Awaited<ReturnType<typeof prepareGmailSender>>, input: GmailMessageInput, reviewUrl?: string) {
   const { connection, identity } = sender;
-  const raw = buildGmailRawMessage(input, identity);
+  const raw = buildGmailRawMessage(input, identity, undefined, reviewUrl);
   let response: Response;
   try {
     response = await googleAuthenticatedRequest(connection, GMAIL_SEND_URL, {

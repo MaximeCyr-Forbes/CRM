@@ -19,6 +19,8 @@ async function call<T>(input:Record<string,unknown>):Promise<T> {
 const date = (value:string)=>new Date(value).toLocaleString("fr-CA",{dateStyle:"medium",timeStyle:"short"});
 const labels = {sent:"Envoyée",pending:"À vérifier dans Gmail",uncertain:"Incertaine",failed:"Refusée"};
 
+type Preview = (ReviewPreview & {sample?:false}) | (Pick<ReviewPreview,"from"|"subject"|"url"|"html"> & {sample:true});
+
 export default function ReviewsPage() {
   const { member } = useAuth();
   const { workingBroker } = useBroker();
@@ -37,7 +39,7 @@ function Workspace({initial,brokers}:{initial:WorkingBroker;brokers:WorkingBroke
   const [config,setConfig] = useState(emptyTemplate);
   const [history,setHistory] = useState<ReviewHistory[]>([]);
   const [last,setLast] = useState<string|null>(null);
-  const [preview,setPreview] = useState<ReviewPreview|null>(null);
+  const [preview,setPreview] = useState<Preview|null>(null);
   const [busy,setBusy] = useState(true);
   const [notice,setNotice] = useState("");
   const [error,setError] = useState("");
@@ -89,12 +91,12 @@ function Workspace({initial,brokers}:{initial:WorkingBroker;brokers:WorkingBroke
   }
   async function prepare() {
     resetPreview(); setBusy(true);
-    try { setPreview(await call<ReviewPreview>({...target,action:"preview"})); }
+    try { setPreview(await call<Preview>(contact ? {...target,action:"preview"} : {action:"sample",broker,version:template.version})); }
     catch(e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
   async function send(form:HTMLFormElement) {
-    if (sending.current || !preview || !ready) return;
+    if (sending.current || !preview || preview.sample || !ready) return;
     sending.current=true;
     setBusy(true);
     const fields = new FormData(form);
@@ -127,7 +129,7 @@ function Workspace({initial,brokers}:{initial:WorkingBroker;brokers:WorkingBroke
         <label>Contact<input ref={search} type="search" placeholder="Rechercher un Contact…" value={query}
           onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==="Escape")setQuery("");}}/></label>
         {query.trim() && <div className="rv-list">{matches.length===0 && <p>Aucun contact trouvé.</p>}
-          {matches.map(c=><button key={c.id} onClick={()=>{resetPreview();setId(c.id);setQuery("");setDraft(template);}}>
+          {matches.map(c=><button disabled={busy} key={c.id} onClick={()=>{resetPreview();setId(c.id);setQuery("");setDraft(template);}}>
             <strong>{getContactName(c)}</strong> · {BROKER_LABELS[c.broker]}<br/>{c.email || "Sans courriel"}
           </button>)}</div>}
       </> : <div className="rv-choice">
@@ -147,18 +149,18 @@ function Workspace({initial,brokers}:{initial:WorkingBroker;brokers:WorkingBroke
       </fieldset>}
       {preview && <div className="rv-choice">
         <p>De · {BROKER_LABELS[broker]} · {preview.from}</p>
-        <p>À · {preview.name} · {preview.to}</p>
+        {preview.sample ? <p>Exemple fictif · Aucun destinataire</p> : <p>À · {preview.name} · {preview.to}</p>}
         <strong>{preview.subject}</strong>
         <iframe title="Message et signature Gmail" sandbox="" referrerPolicy="no-referrer"
           srcDoc={'<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src https: data:; style-src \'unsafe-inline\'"><style>body{font:15px/1.5 Arial;overflow-wrap:anywhere;color:#16314b}img{max-width:100%}</style>'+preview.html}/>
         <a href={preview.url} target="_blank" rel="noreferrer">Lien Google Avis</a>
-        {preview.recent && <p>Une demande a déjà été envoyée dans les 30 derniers jours.</p>}
+        {!preview.sample && preview.recent && <p>Une demande a déjà été envoyée dans les 30 derniers jours.</p>}
       </div>}
       {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-      <footer>{preview ? <>
+      <footer>{preview?.sample ? <button onClick={resetPreview}>Fermer l’aperçu</button> : preview ? <>
         <button disabled={busy} onClick={resetPreview}>Ajuster</button>
         <button className="primary" disabled={!ready} onClick={()=>confirmation.current?.showModal()}>Envoyer la demande</button>
-      </> : <button className="primary" disabled={!ready} onClick={prepare}>{busy?"Chargement…":"Prévisualiser"}</button>}</footer>
+      </> : <button className="primary" disabled={contact ? !ready : busy || !template.version} onClick={prepare}>{busy?"Chargement…":"Prévisualiser"}</button>}</footer>
     </section>
     <details><summary>Demandes récentes</summary>
       {!history.length && <p>Aucune demande récente.</p>}
@@ -180,7 +182,7 @@ function Workspace({initial,brokers}:{initial:WorkingBroker;brokers:WorkingBroke
       </form>
     </dialog>
     <dialog ref={confirmation} aria-labelledby="rv-confirm" onCancel={e=>{if(busy)e.preventDefault();}} onClose={e=>e.currentTarget.querySelector("form")?.reset()}>
-      {preview && <form onSubmit={e=>{e.preventDefault();void send(e.currentTarget);}}>
+      {preview && !preview.sample && <form onSubmit={e=>{e.preventDefault();void send(e.currentTarget);}}>
         <h2 id="rv-confirm">Envoyer la demande d’avis Google ?</h2>
         <p>À · {preview.name} · {preview.to}</p><p>De · {BROKER_LABELS[broker]} · {preview.from}</p>
         <label><input type="checkbox" required name="consent"/> J’ai vérifié le consentement du contact et l’absence d’opposition.</label>

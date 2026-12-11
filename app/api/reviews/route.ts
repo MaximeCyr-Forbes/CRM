@@ -13,6 +13,7 @@ const draft = z.object({ subject:z.string().max(250), message:z.string().max(100
 const target = draft.extend({ broker:z.enum(BUSINESS_BROKERS), contactId:z.uuid(), version:z.uuid(), email:z.string() });
 const payload = z.discriminatedUnion("action",[
   z.object({action:z.literal("load")}),
+  z.object({action:z.literal("sample"),broker:z.enum(BUSINESS_BROKERS),version:z.uuid()}),
   draft.extend({action:z.literal("save"),url:z.string().trim().max(512),version:z.uuid().nullable()}),
   z.object({action:z.literal("last"),contactId:z.uuid()}),
   target.extend({action:z.literal("preview")}),
@@ -23,6 +24,16 @@ const stale = "Les informations ont changé. Actualisez et prévisualisez de nou
 const uncertain = "Envoi incertain. Vérifiez les messages envoyés dans Gmail avant toute autre action.";
 function reply(data:unknown,status=200) {
   return Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
+}
+
+async function verifiedSender(broker:typeof BUSINESS_BROKERS[number]) {
+  const sender = await prepareGmailSender(broker).catch(()=>null);
+  if (!sender || sender.connection.broker !== broker ||
+      sender.identity.sendAsEmail.toLowerCase() !== sender.connection.google_account_email.toLowerCase() ||
+      !sender.identity.signature?.trim() ||
+      !(gmailSignatureHtmlToText(sender.identity.signature) || /<img\b/i.test(sender.identity.signature)))
+    throw new ReviewError("Reconnectez Gmail dans Paramètres et vérifiez votre signature.");
+  return sender;
 }
 
 async function handle(request:Request) {
@@ -49,6 +60,14 @@ async function handle(request:Request) {
     return reply({subject,message,url,version:row.version});
   }
   const current = await templates().select("subject,message,url,version").maybeSingle().throwOnError();
+  // Preview the saved template without a contact, recipient, reservation or signed send proof.
+  if (input.action === "sample") {
+    if (!current.data || current.data.version !== input.version) throw new ReviewError(stale);
+    const mail = renderReview(current.data,{firstName:"Marie-Lou",lastName:"Exemple",email:"preview@example.invalid"});
+    const {identity} = await verifiedSender(input.broker);
+    return reply({sample:true,subject:mail.subject,url:current.data.url,from:identity.sendAsEmail,
+      html:gmailMessageHtml(mail.message,identity,current.data.url)});
+  }
   if (input.action === "load") {
     const {data} = await requests().select("contact_id,sender_broker,created_at,sent_at,status")
       .order("created_at",{ascending:false}).limit(30).throwOnError();
@@ -57,26 +76,23 @@ async function handle(request:Request) {
     const ids = new Set(visible.data.map(r=>r.id));
     return reply({template:current.data,history:data.filter(r=>ids.has(r.contact_id))});
   }
-  const {data:contact} = await getSupabaseAdmin().from("contacts").select("id,first_name,last_name,email,status,updated_at")
+  const {data:contact} = await getSupabaseAdmin().from("contacts").select("id,first_name,last_name,email,status,client_type,updated_at")
     .eq("id",input.contactId).maybeSingle().throwOnError();
   if (!contact) throw new ReviewError("Contact inaccessible.");
   const {data:last} = await requests().select("id,sent_at").eq("contact_id",contact.id).eq("status","sent")
     .order("sent_at",{ascending:false}).limit(1).maybeSingle().throwOnError();
   if (input.action === "last") return reply({date:last?.sent_at ?? null});
   if (contact.status !== "active") throw new ReviewError("Contact inactif.");
+  if (contact.client_type === "buyer" && /vente de votre propriété/i.test(input.message))
+    throw new ReviewError("Ce contact est acheteur. Adaptez le passage sur la vente avant de prévisualiser.");
   if (!current.data || current.data.version !== input.version || contact.email !== input.email) throw new ReviewError(stale);
   const {url} = current.data;
   const mail = renderReview({...current.data,subject:input.subject,message:input.message},
     {firstName:contact.first_name,lastName:contact.last_name,email:contact.email});
-  const sender = await prepareGmailSender(input.broker).catch(()=>null);
-  if (!sender || sender.connection.broker !== input.broker ||
-      sender.identity.sendAsEmail.toLowerCase() !== sender.connection.google_account_email.toLowerCase() ||
-      !sender.identity.signature?.trim() ||
-      !(gmailSignatureHtmlToText(sender.identity.signature) || /<img\b/i.test(sender.identity.signature)))
-    throw new ReviewError("Reconnectez Gmail dans Paramètres et vérifiez votre signature.");
+  const sender = await verifiedSender(input.broker);
   const preview = {
     ...mail, url, from:sender.identity.sendAsEmail, name:[contact.first_name,contact.last_name].filter(Boolean).join(" "),
-    html:gmailMessageHtml(mail.message,sender.identity),
+    html:gmailMessageHtml(mail.message,sender.identity,url),
     recent:Boolean(last && Date.now()-Date.parse(last.sent_at)<30*86400000),
     attempt:input.action==="preview" ? crypto.randomUUID() : input.attempt,
     expires:input.action==="preview" ? Date.now()+600000 : input.expires
@@ -92,7 +108,7 @@ async function handle(request:Request) {
   if (claim.data!==true) throw new ReviewError("Demande déjà traitée, incertaine ou modifiée. Vérifiez l’historique.");
   let result;
   try {
-    result = await sendPreparedGmailMessage(sender,mail);
+    result = await sendPreparedGmailMessage(sender,mail,url);
   } catch (error) {
     const rejected = error instanceof GmailSendError || error instanceof GmailAuthorizationRequiredError;
     await requests().update({status:rejected?"failed":"uncertain"}).eq("id",input.attempt);
