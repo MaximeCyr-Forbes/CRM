@@ -182,9 +182,12 @@ it("conserve intégralement l’invitation Gmail, le logo et le tableau dans l�
   const draft={...target,...official};
   const preview=await (await post({...draft,action:"preview"})).json();
   expect(preview.html).toContain(base);
-  expect(preview.html.split("#lrd=")).toHaveLength(2);
+  expect(preview.html.match(/#lrd=/g)).toHaveLength(2);
   expect(preview.html).toContain(signature);
-  expect(preview.html).toContain("dans notre signature ci-dessous.");
+  expect(preview.html).toContain('dans notre signature ci-<a href="'+official.url.replaceAll("&","&amp;")+'" target="_blank" rel="noopener noreferrer">dessous</a>.');
+  expect(preview.html).not.toContain("Donner un avis Google");
+  const sample=await (await post({action:"sample",broker:"france",version:template.version})).json();
+  expect(sample.html).toBe(preview.html.replace("Bonjour Test,", "Bonjour Marie-Lou,"));
   const mime=Buffer.from(buildGmailRawMessage(preview,account.identity,"boundary",official.url),"base64url").toString();
   const [plain,html]=mime.split("Content-Transfer-Encoding: base64\r\n\r\n").slice(1)
     .map(s=>Buffer.from(s.split("--boundary")[0],"base64").toString());

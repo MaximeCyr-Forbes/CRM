@@ -102,6 +102,9 @@ export function gmailMessageHtml(message: string, identity: GmailSendAsIdentity 
     const suffix = "<br><br>" + href;
     if (body.includes("ci-dessous.") && body.endsWith(suffix)) {
       body = body.slice(0, -suffix.length).replace("ci-dessous.", () => "ci-" + link("dessous") + ".");
+    } else if (!body.includes(href)) {
+      // Gmail already supplies the URL in the signature and plain-text alternative.
+      body = body.replace("dans notre signature ci-dessous.", () => "dans notre signature ci-" + link("dessous") + ".");
     } else {
       body = body.replace(href, () => link(href));
     }
