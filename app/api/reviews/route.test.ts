@@ -108,3 +108,24 @@ it("demande une confirmation renforcée",async()=>{
   expect((await post(input)).status).toBe(409);
   expect((await post({...input,repeat:true})).status).toBe(200);
 });
+
+it("accepts the team's Google review link without an external redirect",()=>{
+  const googleUrl = "https://www.google.com/search?hl=fr-CA&gl=ca&q=%C3%89quipe+Forbes+Team+courtiers+immobiliers%2C+479+Bd+Arthur-Sauv%C3%A9%2C+Saint-Eustache%2C+QC+J7P+2B3&ludocid=14746016105665290039&lsig=AB86z5UAof5pR2Vue39MdqrPsg9u&utm_source=chatgpt.com&sec_src=gmail#lrd=0x4cc92ff86c425f5f:0xcca45f85365e5f37,3";
+  const rendered = renderReview({...template,url:googleUrl,subject:"Votre expérience avec l’Équipe Forbes ⭐",message:"Bonjour {{firstName}},\\nVotre avis : {{googleReviewUrl}}"}, {firstName:"Émilie",lastName:"Exemple",email});
+  expect(rendered.message).toContain("Bonjour Émilie");
+  expect(rendered.message).toContain(googleUrl);
+  expect(m.send).not.toHaveBeenCalled();
+});
+it.each([
+  "https://www.google.com/search?hl=fr-CA&q=Entreprise&ludocid=14746016105665290039#lrd=0x4cc92ff86c425f5f:0xcca45f85365e5f37,3",
+])("accepts Google review anchors %s",url=>{
+  expect(()=>renderReview({...template,url},{firstName:"Émilie",email})).not.toThrow();
+});
+it.each([
+  "https://evil.google.com/search?q=test&ludocid=14746016105665290039#lrd=0x4cc92ff86c425f5f:0xcca45f85365e5f37,3",
+  "https://www.google.com.evil.test/search?q=test&ludocid=14746016105665290039#lrd=0x4cc92ff86c425f5f:0xcca45f85365e5f37,3",
+  "https://www.google.com/search?url=https://evil.test&q=test&ludocid=14746016105665290039#lrd=0x4cc92ff86c425f5f:0xcca45f85365e5f37,3",
+  "https://www.google.com/search?q=test&ludocid=14746016105665290039#lrd=0x4cc92ff86c425f5f:0xcca45f85365e5f37,4",
+])("rejects invalid or unsafe Google review link %s",url=>{
+  expect(()=>renderReview({...template,url},{firstName:"Émilie",email})).toThrow();
+});
