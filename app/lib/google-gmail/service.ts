@@ -84,7 +84,14 @@ export function gmailMessageHtml(message: string, identity: GmailSendAsIdentity 
   let body = escapeGmailMessageHtml(message);
   if (reviewUrl?.startsWith("https://")) {
     const href = escapeGmailMessageHtml(reviewUrl);
-    body = body.replace(href, () => `<a href="${href}" target="_blank" rel="noopener noreferrer">Donner un avis Google ⭐</a>`);
+    const link = (label: string) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    // The plain-text alternative keeps the URL on its own line.
+    const suffix = "<br><br>" + href;
+    if (body.includes("ci-dessous.") && body.endsWith(suffix)) {
+      body = body.slice(0, -suffix.length).replace("ci-dessous.", () => "ci-" + link("dessous") + ".");
+    } else {
+      body = body.replace(href, () => link(href));
+    }
   }
   return `<div dir="ltr">${body}${signature ? `<br><br>${signature}` : ""}</div>`;
 }

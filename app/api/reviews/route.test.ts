@@ -70,7 +70,7 @@ it("bloque Gmail indisponible ou sans signature",async()=>{
   for(let i=0;i<2;i++) expect((await post({...target,action:"preview"})).status).toBe(409);
   expect(m.send).not.toHaveBeenCalled();
 });
-const official = {"subject":"Votre expérience avec l’Équipe Forbes ⭐","message":"Bonjour {{firstName}},\n\nCe fut un réel plaisir de vous accompagner dans la vente de votre propriété!\n\nNous vous invitons à prendre quelques instants pour partager votre expérience sur Google en cliquant sur le lien ci-dessous :\n\n{{googleReviewUrl}}\n\nVotre évaluation en étoiles, accompagnée de quelques mots, contribue grandement à notre visibilité et fait une réelle différence pour notre équipe.\n\nMerci encore pour votre confiance et au plaisir de vous accompagner à nouveau!","url":"https://www.google.com/search?hl=fr-CA&gl=ca&q=%C3%89quipe+Forbes+Team+courtiers+immobiliers,+479+Bd+Arthur-Sauv%C3%A9,+Saint-Eustache,+QC+J7P+2B3&ludocid=14746016105665290039&lsig=AB86z5UAof5pR2Vue39MdqrPsg9u&utm_source=chatgpt.com&sec_src=gmail#lrd=0x4cc92ff86c425f5f:0xcca45f85365e5f37,3"};
+const official = {"subject":"Votre expérience avec l’Équipe Forbes ⭐","message":"Bonjour {{firstName}},\n\nCe fut un réel plaisir de vous accompagner dans la vente de votre propriété!\n\nNous vous invitons à prendre quelques instants pour partager votre expérience sur Google en cliquant sur le lien dans notre signature ci-dessous.\n\nVotre évaluation en étoiles, accompagnée de quelques mots, contribue grandement à notre visibilité et fait une réelle différence pour notre équipe.\n\nMerci encore pour votre confiance et au plaisir de vous accompagner à nouveau!","url":"https://www.google.com/search?hl=fr-CA&gl=ca&q=%C3%89quipe+Forbes+Team+courtiers+immobiliers,+479+Bd+Arthur-Sauv%C3%A9,+Saint-Eustache,+QC+J7P+2B3&ludocid=14746016105665290039&lsig=AB86z5UAof5pR2Vue39MdqrPsg9u&utm_source=chatgpt.com&sec_src=gmail#lrd=0x4cc92ff86c425f5f:0xcca45f85365e5f37,3"};
 it("conserve le texte officiel et le lien unique dans les deux parties MIME",async()=>{
   rows.google_review_template={...official,version:template.version};
   const draft={...target,...official,broker:"sandrine"};
@@ -81,9 +81,11 @@ it("conserve le texte officiel et le lien unique dans les deux parties MIME",asy
   const preview=await result.json();
   expect(result.status).toBe(200);
   expect(m.send).not.toHaveBeenCalled();
-  expect(preview.message).toBe(official.message.replace("{{firstName}}","Test").replace("{{googleReviewUrl}}",official.url));
+  expect(preview.message).toBe(official.message.replace("{{firstName}}","Test")+"\n\n"+official.url);
   expect(preview.html).toContain('href="'+official.url.replaceAll("&","&amp;")+'"');
-  expect(preview.html.match(/Donner un avis Google ⭐/g)).toHaveLength(1);
+  expect(preview.html).toMatch(/dans notre signature ci-<a [^>]+>dessous<\/a>\.<br><br>Votre évaluation/);
+  expect(preview.html).not.toContain("Donner un avis Google");
+  expect(preview.html.split("#lrd=")).toHaveLength(2);
   expect(preview.html.match(/Signature/g)).toHaveLength(1);
   expect(preview.html).not.toContain("{{");
   const mime=Buffer.from(buildGmailRawMessage(preview,identity,"boundary",official.url),"base64url").toString();
@@ -106,7 +108,7 @@ it("refuse les liens en double ou pointant vers une autre fiche",()=>{
   const contact={firstName:"Marie-Lou",email};
   const config={...official,version:null};
   expect(renderReview(config,contact).message).toContain("Bonjour Marie-Lou,");
-  expect(()=>renderReview({...config,message:official.message+"{{googleReviewUrl}}"},contact)).toThrow();
+  expect(()=>renderReview({...config,message:"{{googleReviewUrl}} {{googleReviewUrl}}"},contact)).toThrow();
   for (const url of [official.url.replace("cca45","bbb45"),official.url.replace("14746","99999"),
     official.url.replace("#","&q=extra#"),official.url.replace("#","&continue=https://evil.test#")])
     expect(()=>renderReview({...config,url},contact)).toThrow();
