@@ -6,7 +6,7 @@ import { requireApiAccess } from "../../lib/crm-access";
 import { isSameOriginRequest } from "../../lib/google-calendar/config";
 import { getSupabaseAdmin, getSupabaseServiceClient } from "../../lib/supabase/server";
 import { prepareGmailSender, sendPreparedGmailMessage, gmailMessageHtml, gmailSignatureHtmlToText, GmailSendError, GmailAuthorizationRequiredError } from "../../lib/google-gmail/service";
-import { checkTemplate, renderReview, ReviewError } from "../../lib/reviews";
+import { checkTemplate, renderReview, ReviewError, reviewSignature } from "../../lib/reviews";
 import { BUSINESS_BROKERS } from "../../lib/workspace";
 
 const draft = z.object({ subject:z.string().max(250), message:z.string().max(10000) });
@@ -26,14 +26,14 @@ function reply(data:unknown,status=200) {
   return Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 }
 
-async function verifiedSender(broker:typeof BUSINESS_BROKERS[number]) {
+async function verifiedSender(broker:typeof BUSINESS_BROKERS[number],url:string) {
   const sender = await prepareGmailSender(broker).catch(()=>null);
+  const signature = reviewSignature(sender?.identity.signature ?? "",url);
   if (!sender || sender.connection.broker !== broker ||
       sender.identity.sendAsEmail.toLowerCase() !== sender.connection.google_account_email.toLowerCase() ||
-      !sender.identity.signature?.trim() ||
-      !(gmailSignatureHtmlToText(sender.identity.signature) || /<img\b/i.test(sender.identity.signature)))
+      !(gmailSignatureHtmlToText(signature) || /<img\b/i.test(signature)))
     throw new ReviewError("Reconnectez Gmail dans Paramètres et vérifiez votre signature.");
-  return sender;
+  return {...sender,identity:{...sender.identity,signature}};
 }
 
 async function handle(request:Request) {
@@ -64,7 +64,7 @@ async function handle(request:Request) {
   if (input.action === "sample") {
     if (!current.data || current.data.version !== input.version) throw new ReviewError(stale);
     const mail = renderReview(current.data,{firstName:"Marie-Lou",lastName:"Exemple",email:"preview@example.invalid"});
-    const {identity} = await verifiedSender(input.broker);
+    const {identity} = await verifiedSender(input.broker,current.data.url);
     return reply({sample:true,subject:mail.subject,url:current.data.url,from:identity.sendAsEmail,
       html:gmailMessageHtml(mail.message,identity,current.data.url)});
   }
@@ -89,7 +89,7 @@ async function handle(request:Request) {
   const {url} = current.data;
   const mail = renderReview({...current.data,subject:input.subject,message:input.message},
     {firstName:contact.first_name,lastName:contact.last_name,email:contact.email});
-  const sender = await verifiedSender(input.broker);
+  const sender = await verifiedSender(input.broker,url);
   const preview = {
     ...mail, url, from:sender.identity.sendAsEmail, name:[contact.first_name,contact.last_name].filter(Boolean).join(" "),
     html:gmailMessageHtml(mail.message,sender.identity,url),

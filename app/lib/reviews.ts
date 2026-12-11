@@ -8,6 +8,19 @@ export type ReviewPreview = { from: string; to: string; name: string; subject: s
 export const emptyTemplate: ReviewTemplate = { subject: "", message: "", url: "", version: null };
 export class ReviewError extends Error {}
 
+// Gmail may already include a review invitation with different tracking parameters.
+// Keep the original signature everywhere except this message's duplicate review anchor.
+export function reviewSignature(signature:string, url:string) {
+  const target = new URL(url);
+  return signature.replace(/<a\b[^>]*?\shref\s*=\s*(["'])(.*?)\1[^>]*>[\s\S]*?<\/a\s*>/gi,
+    (anchor:string, _quote:string, encoded:string)=>{
+      const href = encoded.replace(/&(?:amp|#38|#x26);/gi,"&");
+      if (href === url) return "";
+      if (!target.hash || !isGoogleReviewUrl(href)) return anchor;
+      return new URL(href).hash === target.hash ? "" : anchor;
+    });
+}
+
 /** Allow only Google review destinations, including legacy Google search review deep links. */
 export function isGoogleReviewUrl(value: string): boolean {
   try {

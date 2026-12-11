@@ -171,6 +171,21 @@ it.each([
 ])("rejects invalid or unsafe Google review link %s",url=>{
   expect(()=>renderReview({...template,url},{firstName:"Émilie",lastName:"Exemple",email})).toThrow("lien Google Avis");
 });
+it("retire uniquement l’invitation redondante de la copie de signature pour Avis",async()=>{
+  rows.google_review_template={...official,version:template.version};
+  const base='<b>Signature</b><a href="https://example.invalid">Site</a>';
+  const signature=base+'<a href="'+official.url.replace("&sec_src=gmail","").replaceAll("&","&amp;")+'">Invitation</a>';
+  const account={...sender,identity:{...sender.identity,signature}};
+  m.prepare.mockResolvedValue(account);
+  const draft={...target,...official};
+  const preview=await (await post({...draft,action:"preview"})).json();
+  expect(preview.html).toContain(base);
+  expect(preview.html.split("#lrd=")).toHaveLength(2);
+  expect(preview.html).not.toContain("Invitation");
+  expect((await post({...preview,...draft,action:"send",confirmed:true,consent:true,repeat:false})).status).toBe(200);
+  expect(m.send.mock.calls[0][0].identity.signature).toBe(base);
+  expect(account.identity.signature).toBe(signature);
+});
 it("aperçu du modèle sans destinataire ni preuve d’envoi",async()=>{
   rows.google_review_template={...official,version:template.version};
   const sample=await (await post({action:"sample",broker:"france",version:template.version})).json();
