@@ -130,6 +130,7 @@ describe("premium shell preserves the CRM navigation contract", () => {
   });
   it("retains the server access gate and scopes presentation without CSS deletion", () => {
     const layout = readFileSync("app/components/private-route-layout.tsx", "utf8");
+    expect(readFileSync("app/reviews/layout.tsx", "utf8")).toContain("<PrivateRouteLayout>{children}</PrivateRouteLayout>");
     expect(layout).toContain("await hasCRMAccess()"); expect(layout).toContain('redirect("/login")'); expect(layout).toContain("<WorkspaceGate>{children}</WorkspaceGate>");
     const css = readFileSync("app/app-shell.css", "utf8");
     expect(css).toContain("@media (max-width: 1099px)"); expect(css).toContain("env(safe-area-inset-bottom)"); expect(css).toContain("prefers-reduced-motion");
