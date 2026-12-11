@@ -11,6 +11,7 @@ describe("header responsive du CRM", () => {
     expect(appNavigationOrder).toEqual([
       "Accueil",
       "Contacts",
+      "Avis",
       "Listings",
       "Transactions",
       "Réf. hypothécaires",

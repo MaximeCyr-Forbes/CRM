@@ -7,6 +7,7 @@ import { ShellIcon } from "./shell-icons";
 export const shellLinks = [
   { label: "Accueil", href: "/dashboard" },
   { label: "Contacts", href: "/contacts" },
+  { label: "Avis", href: "/reviews" },
   { label: "Listings", href: "/listings" },
   { label: "Transactions", href: "/transactions" },
   { label: "Réf. hypothécaires", href: "/mortgage-referrals" },

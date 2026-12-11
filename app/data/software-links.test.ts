@@ -6,6 +6,7 @@ describe("navigation des logiciels", () => {
     expect(appNavigationOrder).toEqual([
       "Accueil",
       "Contacts",
+      "Avis",
       "Listings",
       "Transactions", "Réf. hypothécaires",
       "Calendrier",

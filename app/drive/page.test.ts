@@ -9,6 +9,7 @@ describe("onglet Google Drive", () => {
     expect(appNavigationOrder).toEqual([
       "Accueil",
       "Contacts",
+      "Avis",
       "Listings",
       "Transactions", "Réf. hypothécaires",
       "Calendrier",

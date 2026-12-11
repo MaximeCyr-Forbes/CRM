@@ -19,6 +19,7 @@ export const softwareLinks = [
 export const appNavigationOrder = [
   "Accueil",
   "Contacts",
+  "Avis",
   "Listings",
   "Transactions",
   "Réf. hypothécaires",
