@@ -99,14 +99,13 @@ function Workspace({initial,brokers}:{initial:WorkingBroker;brokers:WorkingBroke
     catch(e) { setRenew(e instanceof RenewalRequired); setError((e as Error).message); }
     finally { setBusy(false); }
   }
-  async function send(form:HTMLFormElement) {
+  async function send() {
     if (sending.current || !preview || preview.sample || !ready) return;
     sending.current=true;
     setBusy(true);
-    const fields = new FormData(form);
     const {attempt,expires,proof} = preview;
     try {
-      await call({...target,action:"send",attempt,expires,proof,confirmed:true,repeat:fields.has("repeat")});
+      await call({...target,action:"send",attempt,expires,proof,confirmed:true,repeat:preview.recent});
       setNotice("Demande envoyée.");
       setLast(new Date().toISOString());
     } catch(e) { setRenew(e instanceof RenewalRequired); setError(e instanceof TypeError ? "Envoi incertain. Vérifiez Gmail." : (e as Error).message); }
@@ -190,11 +189,10 @@ function Workspace({initial,brokers}:{initial:WorkingBroker;brokers:WorkingBroke
           <button className="primary" disabled={busy}>Enregistrer</button></footer>
       </form>
     </dialog>
-    <dialog ref={confirmation} aria-labelledby="rv-confirm" onCancel={e=>{if(busy)e.preventDefault();}} onClose={e=>e.currentTarget.querySelector("form")?.reset()}>
-      {preview && !preview.sample && <form onSubmit={e=>{e.preventDefault();void send(e.currentTarget);}}>
+    <dialog ref={confirmation} aria-labelledby="rv-confirm" onCancel={e=>{if(busy)e.preventDefault();}}>
+      {preview && !preview.sample && <form onSubmit={e=>{e.preventDefault();void send();}}>
         <h2 id="rv-confirm">Envoyer la demande d’avis Google ?</h2>
         <p>À · {preview.name} · {preview.to}</p><p>De · {preview.displayName || BROKER_LABELS[broker]} · {preview.from}</p>
-        {preview.recent && <label><input type="checkbox" required name="repeat"/> Je confirme une nouvelle demande dans les 30 jours.</label>}
         <footer><button type="button" disabled={busy} onClick={()=>confirmation.current?.close()}>Annuler</button>
           <button className="primary" disabled={busy}>Confirmer l’envoi</button></footer>
       </form>}

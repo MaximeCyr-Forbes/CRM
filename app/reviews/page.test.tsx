@@ -65,9 +65,12 @@ it("recherche par téléphone ou courriel, prévisualise puis annule sans envoi"
   fireEvent.click(screen.getByText("Prévisualiser"));
   fireEvent.click(await screen.findByText("Envoyer la demande"));
   const dialog=screen.getByRole("dialog");
-  expect(dialog.querySelector('[name="consent"]')).toBeNull();
-  expect(dialog.querySelectorAll("input:required")).toHaveLength(1);
-  expect(dialog.querySelector('[name="repeat"]:required')).toBeTruthy();
+  expect(dialog.querySelector("input")).toBeNull();
   fireEvent.click(screen.getByRole("button",{name:"Annuler"}));
   expect(actions).toEqual(["load","last","preview"]);
+  fireEvent.click(screen.getByText("Envoyer la demande"));
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({sent:true}));
+  fireEvent.click(screen.getByRole("button",{name:"Confirmer l’envoi"}));
+  await screen.findByText("Demande envoyée.");
+  expect(JSON.parse(String(vi.mocked(fetch).mock.calls[3][1]?.body))).toMatchObject({action:"send",confirmed:true,repeat:true});
 });
