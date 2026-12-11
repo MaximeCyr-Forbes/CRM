@@ -60,18 +60,30 @@ describe("service Gmail avec signature", () => {
     state.request.mockReset();
   });
 
-  it("choisit pour Maxime l’identité correspondant au compte avant l’identité par défaut", () => {
+  it("choisit l’alias par défaut vérifié avec sa propre signature", () => {
     const selected = selectGmailSendAsIdentity([
-      { sendAsEmail: "alias@example.com", isDefault: true, signature: "Alias" },
+      { sendAsEmail: "alias@example.com", isDefault: true, verificationStatus:"accepted", signature: "Alias" },
       { sendAsEmail: "MAXIME@example.com", signature: "Maxime" },
     ], "maxime@example.com");
-    expect(selected?.signature).toBe("Maxime");
+    expect(selected?.signature).toBe("Alias");
+  });
+
+  it.each(["pending","unknown",undefined])("refuse un alias par défaut non vérifié (%s)",verificationStatus=>{
+    expect(selectGmailSendAsIdentity([{sendAsEmail:"alias@example.com",isDefault:true,verificationStatus},
+      {sendAsEmail:"account@example.com",isPrimary:true}],"account@example.com")).toBeNull();
+  });
+
+  it.each(["maxime","france","sandrine"])("isole la signature de %s et conserve le choix historique hors Avis",broker=>{
+    const account = broker+"@example.com";
+    const list = [{sendAsEmail:account,signature:"Primary"},{sendAsEmail:broker+"@alias.example",isDefault:true,verificationStatus:"accepted",signature:broker}];
+    expect(selectGmailSendAsIdentity(list,account)?.signature).toBe(broker);
+    expect(selectGmailSendAsIdentity(list,account,false)?.signature).toBe("Primary");
   });
 
   it("choisit pour France l’identité par défaut puis pour Sandrine l’identité principale", () => {
     expect(selectGmailSendAsIdentity([
       { sendAsEmail: "autre@example.com", isPrimary: true },
-      { sendAsEmail: "france.alias@example.com", isDefault: true },
+      { sendAsEmail: "france.alias@example.com", isDefault: true, verificationStatus:"accepted" },
     ], "france@example.com")?.sendAsEmail).toBe("france.alias@example.com");
     expect(selectGmailSendAsIdentity([
       { sendAsEmail: "sandrine.alias@example.com" },

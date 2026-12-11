@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach,beforeEach,expect,it,vi } from "vitest";
 import ReviewsPage from "./page";
 
-vi.mock("../auth-context",()=>({useAuth:()=>({member:{broker:"france",brokers:["france"]}})}));
+vi.mock("../auth-context",()=>({useAuth:()=>({member:{broker:"france",brokers:["france","sandrine"]}})}));
 vi.mock("../broker-context",()=>({useBroker:()=>({workingBroker:"france"})}));
 vi.mock("../contacts-context",()=>({useContacts:()=>({contacts:[
   {id:"a",firstName:"Éloi",lastName:"Test",email:"qa@example.invalid",phone:"514-555-0100",broker:"maxime"},
@@ -18,7 +18,8 @@ beforeEach(()=>{
   HTMLDialogElement.prototype.close=function(){this.open=false;};
   vi.stubGlobal("fetch",vi.fn(async (url,init)=>{
     expect(url).toBe("/api/reviews");
-    const {action}=JSON.parse(init.body);
+    const {action,broker}=JSON.parse(init.body);
+    if(action==="sample")return Response.json({sample:true,displayName:broker,from:broker+"@example.invalid",html:'<img src="https://example.invalid/unavailable">'});
     actions.push(action);
     if(action==="load")return Response.json({history:[],template:configured?{subject:"Test",message:"Test",version:"v",url:"https://g.page/r/a/review"}:null});
     if(action==="last")return Response.json({date:null});
@@ -27,6 +28,20 @@ beforeEach(()=>{
   }));
 });
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+it("actualise l’aperçu isolé au changement d’expéditeur sans lien ajouté",async()=>{
+  configured=true;
+  render(<ReviewsPage/>);
+  fireEvent.click(await screen.findByText("Prévisualiser"));
+  await screen.findByText(/france@example.invalid/);
+  fireEvent.change(screen.getByRole("combobox"),{target:{value:"sandrine"}});
+  await screen.findByText(/sandrine@example.invalid/);
+  const frame=screen.getByTitle("Message et signature Gmail");
+  expect(frame.getAttribute("sandbox")).toBe("");
+  expect(frame.getAttribute("srcdoc")).toContain("default-src 'none'");
+  expect(screen.getByText(/images peuvent être bloquées/)).toBeTruthy();
+  expect(screen.queryByRole("link",{name:"Lien Google Avis"})).toBeNull();
+  expect(actions).toEqual(["load"]);
+});
 it("choisit un homonyme, bloque sans courriel et sans modèle",async()=>{
   render(<ReviewsPage/>);
   await screen.findByText("Configurez votre message pour commencer.");

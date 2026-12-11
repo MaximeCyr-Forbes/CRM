@@ -71,6 +71,17 @@ describe("requêtes Google authentifiées", () => {
     state.builder = null;
   });
 
+  it("renouvelle un accès expiré avant la lecture des identités Gmail", async () => {
+    const url = "https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs";
+    const requests = vi.spyOn(globalThis,"fetch").mockRejectedValue(Error("unexpected request"))
+      .mockResolvedValueOnce(Response.json({access_token:"fresh",expires_in:3600}))
+      .mockResolvedValueOnce(Response.json({sendAs:[]}));
+    await googleAuthenticatedRequest({...connection,access_token_expires_at:"2000-01-01"},url,{method:"GET"});
+    expect(requests.mock.calls.map(([target])=>target)).toEqual(["https://oauth2.googleapis.com/token",url]);
+    expect(requests.mock.calls[1][1]).toMatchObject({method:"GET",headers:{Authorization:"Bearer fresh"}});
+    vi.restoreAllMocks();
+  });
+
   it("rafraîchit le jeton et réessaie exactement une fois après un 401", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(new Response(null, { status: 401 }))

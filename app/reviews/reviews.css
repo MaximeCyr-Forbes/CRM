@@ -20,7 +20,7 @@
 .reviews small,.reviews details p{color:#526981;font-size:14px}
 .reviews details p{margin-top:12px}
 .reviews [role=alert]{color:#9f312b}
-.reviews iframe{border:0;background:white;width:100%;height:300px}
+.reviews iframe{border:0;background:white;width:100%;height:clamp(320px,65dvh,720px)}
 .reviews .rv-list{max-height:320px;overflow:auto}
 .reviews .rv-list button{width:100%;border:0;border-bottom:1px solid #e6ebf0;text-align:left;font-weight:400}
 .reviews :focus-visible{outline:2px solid #3274b9;outline-offset:1px}

@@ -4,21 +4,26 @@ import type { WorkingBroker } from "./workspace";
 
 export type ReviewTemplate = { subject: string; message: string; url: string; version: string | null };
 export type ReviewHistory = { contact_id: string; sender_broker: WorkingBroker; created_at: string; sent_at: string | null; status: "pending" | "sent" | "failed" | "uncertain" };
-export type ReviewPreview = { from: string; to: string; name: string; subject: string; message: string; html: string; url: string; recent: boolean; attempt: string; expires: number; proof: string };
+export type ReviewPreview = { from: string; displayName?: string; to: string; name: string; subject: string; message: string; html: string; url: string; recent: boolean; attempt: string; expires: number; proof: string };
 export const emptyTemplate: ReviewTemplate = { subject: "", message: "", url: "", version: null };
 export class ReviewError extends Error {}
 
-// Gmail may already include a review invitation with different tracking parameters.
-// Keep the original signature everywhere except this message's duplicate review anchor.
-export function reviewSignature(signature:string, url:string) {
-  const target = new URL(url);
-  return signature.replace(/<a\b[^>]*?\shref\s*=\s*(["'])(.*?)\1[^>]*>[\s\S]*?<\/a\s*>/gi,
-    (anchor:string, _quote:string, encoded:string)=>{
-      const href = encoded.replace(/&(?:amp|#38|#x26);/gi,"&");
-      if (href === url) return "";
-      if (!target.hash || !isGoogleReviewUrl(href)) return anchor;
-      return new URL(href).hash === target.hash ? "" : anchor;
-    });
+// Inspect Gmail's links without ever rewriting the signature.
+export function reviewMessage(message:string, url:string, links:{href:string;label:string}[]) {
+  let found = false;
+  for (const {href,label} of links) {
+    if (isGoogleReviewUrl(href)) {
+      if (found) throw new ReviewError("Plusieurs liens d’avis dans la signature Gmail. Vérifiez la signature.");
+      found = true;
+    } else if (/g\.page\/|writereview|lrd=|maps\.app\.goo\.gl|[/?#]reviews?\b/i.test(href) ||
+        /\b(avis|reviews?|évaluation)\b|[⭐★]/i.test(label)) {
+      throw new ReviewError("Impossible de confirmer la destination du lien d’avis dans la signature Gmail.");
+    }
+  }
+  if (!found) return message.replace("le lien dans notre signature ci-dessous.", "le lien ci-dessous.");
+  const [before,after] = message.split(url);
+  return (before.trimEnd().replace(/ *:$/, "") + (after || "")).trim()
+    .replace(/le lien ci-dessous[.:]?$/im, "le lien dans notre signature ci-dessous.");
 }
 
 /** Allow only Google review destinations, including legacy Google search review deep links. */
@@ -28,10 +33,8 @@ export function isGoogleReviewUrl(value: string): boolean {
     if (/[\s\\<>"']/.test(value) || !value.startsWith("https://") ||
         new Set(link.searchParams.keys()).size !== link.searchParams.size) return false;
     if (link.protocol !== "https:" || link.username || link.password || link.port) return false;
-    if (link.hostname === "g.page")
-      return /^\/r\/[\w-]+\/review$/.test(link.pathname) && !link.search && !link.hash;
     if (link.hostname === "search.google.com")
-      return link.pathname === "/local/writereview" && /^[\w-]+$/.test(link.searchParams.get("placeid") ?? "") &&
+      return link.pathname === "/local/writereview" && link.searchParams.get("placeid") === "ChIJX19CbPgvyUwRN19eNoVfpMw" &&
         [...link.searchParams.keys()].every(key => key === "placeid") && !link.hash;
     // Google Business review links can also open the review composer through #lrd.
     if (link.hostname === "www.google.com" || link.hostname === "google.com") {

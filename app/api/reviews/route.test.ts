@@ -14,7 +14,7 @@ vi.mock("../../lib/google-gmail/service",async importOriginal=>({
 }));
 const email="qa@example.invalid";
 const contactId=crypto.randomUUID();
-const template={subject:"Avis",message:"Bonjour {{firstName}} {{lastName}}",version:crypto.randomUUID(),url:"https://g.page/r/abc/review"};
+const template={subject:"Avis",message:"Bonjour {{firstName}} {{lastName}}",version:crypto.randomUUID(),url:"https://search.google.com/local/writereview?placeid=ChIJX19CbPgvyUwRN19eNoVfpMw"};
 const target={subject:template.subject,message:template.message,broker:"france",contactId,email,version:template.version};
 const sender={identity:{sendAsEmail:email,signature:"<b>Signature</b>"},connection:{broker:"france",google_account_email:email}};
 const rows:Record<string,unknown>={};
@@ -81,9 +81,9 @@ it("conserve le texte officiel et le lien unique dans les deux parties MIME",asy
   const preview=await result.json();
   expect(result.status).toBe(200);
   expect(m.send).not.toHaveBeenCalled();
-  expect(preview.message).toBe(official.message.replace("{{firstName}}","Test")+"\n\n"+official.url);
+  expect(preview.message).toBe(official.message.replace("{{firstName}}","Test").replace(" dans notre signature","")+"\n\n"+official.url);
   expect(preview.html).toContain('href="'+official.url.replaceAll("&","&amp;")+'"');
-  expect(preview.html).toMatch(/dans notre signature ci-<a [^>]+>dessous<\/a>\.<br><br>Votre évaluation/);
+  expect(preview.html).toMatch(/le lien ci-<a [^>]+>dessous<\/a>\.<br><br>Votre évaluation/);
   expect(preview.html).not.toContain("Donner un avis Google");
   expect(preview.html.split("#lrd=")).toHaveLength(2);
   expect(preview.html.match(/Signature/g)).toHaveLength(1);
@@ -95,7 +95,7 @@ it("conserve le texte officiel et le lien unique dans les deux parties MIME",asy
   expect(parts[1]).toBe(preview.html);
   const response=await post({...preview,...draft,action:"send",confirmed:true,consent:true,repeat:false});
   expect(response.status).toBe(200);
-  expect(m.prepare).toHaveBeenCalledWith("sandrine");
+  expect(m.prepare).toHaveBeenCalledWith("sandrine","default");
   expect(m.send).toHaveBeenCalledWith(selected,{subject:official.subject,message:preview.message,to:email},official.url);
 });
 it("bloque le texte vendeur pour un acheteur et accepte un ajustement ponctuel",async()=>{
@@ -173,9 +173,9 @@ it.each([
 ])("rejects invalid or unsafe Google review link %s",url=>{
   expect(()=>renderReview({...template,url},{firstName:"Émilie",lastName:"Exemple",email})).toThrow("lien Google Avis");
 });
-it("retire uniquement l’invitation redondante de la copie de signature pour Avis",async()=>{
+it("conserve intégralement l’invitation Gmail, le logo et le tableau dans l’aperçu et le MIME",async()=>{
   rows.google_review_template={...official,version:template.version};
-  const base='<b>Signature</b><a href="https://example.invalid">Site</a>';
+  const base='<table><tr><td><img src="https://example.invalid/logo" alt="Logo"><b>Signature</b><a href="https://example.invalid">Site</a></td></tr></table>';
   const signature=base+'<a href="'+official.url.replace("&sec_src=gmail","").replaceAll("&","&amp;")+'">Invitation</a>';
   const account={...sender,identity:{...sender.identity,signature}};
   m.prepare.mockResolvedValue(account);
@@ -183,10 +183,41 @@ it("retire uniquement l’invitation redondante de la copie de signature pour Av
   const preview=await (await post({...draft,action:"preview"})).json();
   expect(preview.html).toContain(base);
   expect(preview.html.split("#lrd=")).toHaveLength(2);
-  expect(preview.html).not.toContain("Invitation");
+  expect(preview.html).toContain(signature);
+  expect(preview.html).toContain("dans notre signature ci-dessous.");
+  const mime=Buffer.from(buildGmailRawMessage(preview,account.identity,"boundary",official.url),"base64url").toString();
+  const [plain,html]=mime.split("Content-Transfer-Encoding: base64\r\n\r\n").slice(1)
+    .map(s=>Buffer.from(s.split("--boundary")[0],"base64").toString());
+  expect(plain.split("#lrd=")).toHaveLength(2);
+  expect(plain).toContain("https://example.invalid");
+  expect(html).toBe(preview.html);
   expect((await post({...preview,...draft,action:"send",confirmed:true,consent:true,repeat:false})).status).toBe(200);
-  expect(m.send.mock.calls[0][0].identity.signature).toBe(base);
+  expect(m.send.mock.calls[0][0].identity.signature).toBe(signature);
   expect(account.identity.signature).toBe(signature);
+});
+it.each([{sendAsEmail:"other@example.invalid"},{signature:"<b>Nouveau</b>"},{replyToAddress:"reply@example.invalid"}])("relit Gmail et refuse la confirmation après changement %o",async change=>{
+  const identity={...sender.identity,sendAsEmail:"alias@example.invalid",displayName:"Alias",isDefault:true,verificationStatus:"accepted"};
+  m.prepare.mockResolvedValue({...sender,identity});
+  const input=await confirmation();
+  expect(input.from).toBe(identity.sendAsEmail);
+  m.prepare.mockResolvedValue({...sender,identity:{...identity,...change}});
+  expect((await post(input)).status).toBe(409);
+  const next=await confirmation();
+  expect(next.html).toContain(change.signature ?? identity.signature);
+  expect(m.reserve).not.toHaveBeenCalled();
+  expect(m.send).not.toHaveBeenCalled();
+});
+it.each(["https://g.page/r/elsewhere/review","https://example.invalid","https://search.google.com/local/writereview?placeid=other"])("bloque un lien ambigu %s",async href=>{
+  m.prepare.mockResolvedValue({...sender,identity:{...sender.identity,signature:'<a href="'+href+'">Avis Google</a>'}});
+  expect((await post({...target,action:"preview"})).status).toBe(409);
+  expect(m.send).not.toHaveBeenCalled();
+});
+it("distingue un refus OAuth d’une panne réseau",async()=>{
+  m.prepare.mockRejectedValueOnce(Error("invalid_grant")).mockRejectedValueOnce(Error("timeout"));
+  const sample={action:"sample",broker:"france",version:template.version};
+  expect(await (await post(sample)).json()).toEqual({renew:true,error:"Connexion Gmail à renouveler pour France."});
+  expect(await (await post(sample)).json()).not.toHaveProperty("renew");
+  expect(m.send).not.toHaveBeenCalled();
 });
 it("aperçu du modèle sans destinataire ni preuve d’envoi",async()=>{
   rows.google_review_template={...official,version:template.version};

@@ -5,8 +5,9 @@ import { crmMemberContext } from "../../lib/auth/context";
 import { requireApiAccess } from "../../lib/crm-access";
 import { isSameOriginRequest } from "../../lib/google-calendar/config";
 import { getSupabaseAdmin, getSupabaseServiceClient } from "../../lib/supabase/server";
-import { prepareGmailSender, sendPreparedGmailMessage, gmailMessageHtml, gmailSignatureHtmlToText, GmailSendError, GmailAuthorizationRequiredError } from "../../lib/google-gmail/service";
-import { checkTemplate, renderReview, ReviewError, reviewSignature } from "../../lib/reviews";
+import { prepareGmailSender, sendPreparedGmailMessage, gmailMessageHtml, gmailSignatureHtmlToText, gmailSignatureLinks, GmailSendError, GmailAuthorizationRequiredError, GmailNotEnabledError, GmailSignatureAuthorizationRequiredError } from "../../lib/google-gmail/service";
+import { checkTemplate, renderReview, ReviewError, reviewMessage } from "../../lib/reviews";
+import { BROKER_LABELS } from "../../data/contact-types";
 import { BUSINESS_BROKERS } from "../../lib/workspace";
 
 const draft = z.object({ subject:z.string().max(250), message:z.string().max(10000) });
@@ -26,14 +27,23 @@ function reply(data:unknown,status=200) {
   return Response.json(data,{status,headers:{"Cache-Control":"private, no-store"}});
 }
 
-async function verifiedSender(broker:typeof BUSINESS_BROKERS[number],url:string) {
-  const sender = await prepareGmailSender(broker).catch(()=>null);
-  const signature = reviewSignature(sender?.identity.signature ?? "",url);
-  if (!sender || sender.connection.broker !== broker ||
-      sender.identity.sendAsEmail.toLowerCase() !== sender.connection.google_account_email.toLowerCase() ||
-      !(gmailSignatureHtmlToText(signature) || /<img\b/i.test(signature)))
-    throw new ReviewError("Reconnectez Gmail dans Paramètres et vérifiez votre signature.");
-  return {...sender,identity:{...sender.identity,signature}};
+class RenewalRequired extends ReviewError {}
+
+async function prepareReview(broker:typeof BUSINESS_BROKERS[number],url:string, rendered:ReturnType<typeof renderReview>) {
+  const sender = await prepareGmailSender(broker,"default").catch(error=>{
+    if (error instanceof GmailSignatureAuthorizationRequiredError || error instanceof GmailNotEnabledError ||
+        (error instanceof Error && error.message.includes("invalid_grant")))
+      throw new RenewalRequired(`Connexion Gmail à renouveler pour ${BROKER_LABELS[broker]}.`);
+    throw new ReviewError("Impossible de vérifier l’expéditeur Gmail. Réessayez plus tard.");
+  });
+  const {signature="",sendAsEmail,displayName} = sender.identity;
+  if (sender.connection.broker !== broker || !(gmailSignatureHtmlToText(signature) || /<img\b/i.test(signature)))
+    throw new ReviewError("Vérifiez la signature de l’expéditeur par défaut dans Gmail.");
+  const message = reviewMessage(rendered.message,url,gmailSignatureLinks(signature));
+  if (!message) throw new ReviewError("Complétez votre message avant de prévisualiser.");
+  const mail = {...rendered,message};
+  const view = {from:sendAsEmail,displayName,url,subject:mail.subject,html:gmailMessageHtml(message,sender.identity,url)};
+  return {sender,mail,view};
 }
 
 async function handle(request:Request) {
@@ -64,9 +74,8 @@ async function handle(request:Request) {
   if (input.action === "sample") {
     if (!current.data || current.data.version !== input.version) throw new ReviewError(stale);
     const mail = renderReview(current.data,{firstName:"Marie-Lou",lastName:"Exemple",email:"preview@example.invalid"});
-    const {identity} = await verifiedSender(input.broker,current.data.url);
-    return reply({sample:true,subject:mail.subject,url:current.data.url,from:identity.sendAsEmail,
-      html:gmailMessageHtml(mail.message,identity,current.data.url)});
+    const {view} = await prepareReview(input.broker,current.data.url,mail);
+    return reply({sample:true,...view});
   }
   if (input.action === "load") {
     const {data} = await requests().select("contact_id,sender_broker,created_at,sent_at,status")
@@ -87,12 +96,11 @@ async function handle(request:Request) {
     throw new ReviewError("Ce contact est acheteur. Adaptez le passage sur la vente avant de prévisualiser.");
   if (!current.data || current.data.version !== input.version || contact.email !== input.email) throw new ReviewError(stale);
   const {url} = current.data;
-  const mail = renderReview({...current.data,subject:input.subject,message:input.message},
+  const rendered = renderReview({...current.data,subject:input.subject,message:input.message},
     {firstName:contact.first_name,lastName:contact.last_name,email:contact.email});
-  const sender = await verifiedSender(input.broker,url);
+  const {sender,mail,view} = await prepareReview(input.broker,url,rendered);
   const preview = {
-    ...mail, url, from:sender.identity.sendAsEmail, name:[contact.first_name,contact.last_name].filter(Boolean).join(" "),
-    html:gmailMessageHtml(mail.message,sender.identity,url),
+    ...mail, ...view, name:[contact.first_name,contact.last_name].filter(Boolean).join(" "),
     recent:Boolean(last && Date.now()-Date.parse(last.sent_at)<30*86400000),
     attempt:input.action==="preview" ? crypto.randomUUID() : input.attempt,
     expires:input.action==="preview" ? Date.now()+600000 : input.expires
@@ -123,6 +131,7 @@ async function handle(request:Request) {
 export const POST = withCRMIdentity(async (request:Request)=>{
   try { return await handle(request); }
   catch (error) {
+    if (error instanceof RenewalRequired) return reply({error:error.message,renew:true},409);
     return error instanceof ReviewError ? reply({error:error.message},409) : reply({error:"Service indisponible. Vérifiez l’historique."},503);
   }
 });

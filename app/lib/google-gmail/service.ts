@@ -25,6 +25,7 @@ export type GmailSendAsIdentity = {
   signature?: string;
   isPrimary?: boolean;
   isDefault?: boolean;
+  verificationStatus?: string;
 };
 
 function utf8ToBase64(value: string) {
@@ -69,6 +70,18 @@ export function gmailSignatureHtmlToText(signature: string) {
     .trim();
 }
 
+export function gmailSignatureLinks(signature: string) {
+  const links = [];
+  for (const [,attrs,content] of signature.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi)) {
+    const match = attrs.match(/\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    if (!match) continue;
+    const href = decodeHtmlEntities(match[1] ?? match[2] ?? match[3]).trim();
+    const alt = content.match(/\balt=["']([^"']*)/i)?.[1] ?? "";
+    links.push({href,label:gmailSignatureHtmlToText(content) + " " + alt});
+  }
+  return links;
+}
+
 export function escapeGmailMessageHtml(message: string) {
   return message
     .replace(/&/g, "&amp;")
@@ -106,12 +119,19 @@ function formatMailbox(identity: GmailSendAsIdentity) {
 export function selectGmailSendAsIdentity(
   identities: GmailSendAsIdentity[],
   googleAccountEmail: string,
+  preferDefault = true,
 ) {
   const accountEmail = googleAccountEmail.trim().toLocaleLowerCase("en");
-  return identities.find((identity) => identity.sendAsEmail.trim().toLocaleLowerCase("en") === accountEmail)
-    ?? identities.find((identity) => identity.isDefault)
-    ?? identities.find((identity) => identity.isPrimary)
-    ?? null;
+  const account = identities.find(i => i.sendAsEmail.trim().toLowerCase() === accountEmail);
+  const defaults = identities.filter(i => i.isDefault === true);
+  if (defaults.length > 1) return null;
+  const selected = (preferDefault ? defaults[0] ?? account : account ?? defaults[0])
+    ?? identities.find(i => i.isPrimary === true);
+  if (!selected || !formatMailbox(selected)) return null;
+  // Gmail can omit verificationStatus on the authenticated mailbox itself.
+  if (selected.verificationStatus === "accepted") return selected;
+  return selected.verificationStatus === undefined && (selected === account || selected.isPrimary === true)
+    ? selected : null;
 }
 
 
@@ -123,7 +143,13 @@ export function buildGmailRawMessage(
 ) {
   const { to, subject, message } = validateGmailMessage(input);
   const signatureHtml = identity?.signature?.trim() ? identity.signature : "";
-  const signatureText = signatureHtml ? gmailSignatureHtmlToText(signatureHtml) : "";
+  let signatureText = signatureHtml ? gmailSignatureHtmlToText(signatureHtml) : "";
+  if (reviewUrl) {
+    for (const {href} of gmailSignatureLinks(signatureHtml)) {
+      if (/^https?:\/\/\S+$/i.test(href) && !signatureText.includes(href) && !message.includes(href))
+        signatureText += "\r\n" + href;
+    }
+  }
   const normalizedMessage = message.replace(/\r\n|\r|\n/g, "\r\n");
   const textBody = `${normalizedMessage}${signatureText ? `\r\n\r\n${signatureText}` : ""}`;
   const htmlBody = gmailMessageHtml(message, identity, reviewUrl);
@@ -156,17 +182,19 @@ export function buildGmailRawMessage(
   return toBase64Url(mime);
 }
 
-async function loadGmailSendAsIdentity(connection: GoogleConnectionRow) {
-  const response = await googleAuthenticatedRequest(connection, GMAIL_SEND_AS_URL, {});
-  if (response.status === 403) {
+async function loadGmailSendAsIdentity(connection: GoogleConnectionRow, preferDefault: boolean) {
+  const response = await googleAuthenticatedRequest(connection, GMAIL_SEND_AS_URL, {method:"GET",cache:"no-store"});
+  const denied = response.status === 403 ? await response.json().catch(()=>null) : null;
+  if (response.status === 401 || denied?.error?.errors?.some((e:{reason:string})=>e.reason==="insufficientPermissions")
+      || denied?.error?.details?.some((e:{reason:string})=>e.reason==="ACCESS_TOKEN_SCOPE_INSUFFICIENT")) {
     throw new GmailSignatureAuthorizationRequiredError("La signature Gmail doit être autorisée pour ce courtier.");
   }
   if (!response.ok) throw new GmailSendError("La signature Gmail n’a pas pu être récupérée.");
   const result = (await response.json()) as { sendAs?: GmailSendAsIdentity[] };
-  return selectGmailSendAsIdentity(result.sendAs ?? [], connection.google_account_email);
+  return selectGmailSendAsIdentity(result.sendAs ?? [], connection.google_account_email, preferDefault);
 }
 
-export async function prepareGmailSender(broker: CalendarBroker) {
+export async function prepareGmailSender(broker: CalendarBroker, preference: "account" | "default" = "account") {
   const connection = await getGoogleConnection(broker);
   if (!connection || !connection.scopes.includes(GMAIL_SEND_SCOPE)) {
     throw new GmailNotEnabledError("Gmail n’est pas activé pour ce courtier.");
@@ -175,7 +203,7 @@ export async function prepareGmailSender(broker: CalendarBroker) {
     throw new GmailSignatureAuthorizationRequiredError("La signature Gmail doit être autorisée pour ce courtier.");
   }
 
-  const identity = await loadGmailSendAsIdentity(connection);
+  const identity = await loadGmailSendAsIdentity(connection, preference === "default");
   if (!identity || !formatMailbox(identity)) throw new GmailSendError("Identité Gmail indisponible.");
   return { connection, identity };
 }
